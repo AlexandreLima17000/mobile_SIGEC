@@ -1,25 +1,26 @@
 package com.example.mobilesigec;
 
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.util.Log;
-import android.view.MenuItem;
 import android.view.Menu;
-
-import com.google.android.material.bottomnavigation.BottomNavigationView;
-import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.navigation.NavigationView;
+import android.view.MenuItem;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.navigation.NavController;
+import androidx.navigation.NavOptions;
 import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.navigation.ui.AppBarConfiguration;
 import androidx.navigation.ui.NavigationUI;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.mobilesigec.databinding.ActivityMainBinding;
-
-import java.sql.Connection;
+import com.example.mobilesigec.ui.auth.LoginActivity;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.navigation.NavigationView;
+import com.google.android.material.snackbar.Snackbar;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -44,65 +45,95 @@ public class MainActivity extends AppCompatActivity {
         NavigationView navigationView = binding.navView;
         if (navigationView != null) {
             mAppBarConfiguration = new AppBarConfiguration.Builder(
-                    R.id.nav_home, R.id.nav_calendario, R.id.nav_settings)
+                    R.id.nav_home, R.id.nav_calendario, R.id.nav_settings, R.id.nav_profile)
                     .setOpenableLayout(binding.drawerLayout)
                     .build();
             NavigationUI.setupActionBarWithNavController(this, navController, mAppBarConfiguration);
             NavigationUI.setupWithNavController(navigationView, navController);
+
+            // Trata o clique direto no item de Sair no Drawer
+            navigationView.setNavigationItemSelectedListener(item -> {
+                int id = item.getItemId();
+                if (id == R.id.nav_sair) {
+                    efetuarLogout();
+                    return true;
+                }
+                boolean handled = NavigationUI.onNavDestinationSelected(item, navController);
+                if (handled && binding.drawerLayout != null) {
+                    binding.drawerLayout.closeDrawers();
+                }
+                return handled;
+            });
         }
 
         BottomNavigationView bottomNavigationView = binding.appBarMain.contentMain.bottomNavView;
         if (bottomNavigationView != null) {
             mAppBarConfiguration = new AppBarConfiguration.Builder(
-                    R.id.nav_home, R.id.nav_calendario)
+                    R.id.nav_home, R.id.nav_calendario, R.id.nav_receita)
                     .build();
             NavigationUI.setupActionBarWithNavController(this, navController, mAppBarConfiguration);
-            NavigationUI.setupWithNavController(bottomNavigationView, navController);
+
+            // Opções que mantêm o estado das abas salvo em memória para troca instantânea
+            NavOptions navOptionsAbas = new NavOptions.Builder()
+                    .setLaunchSingleTop(true)
+                    .setRestoreState(true)
+                    .setPopUpTo(navController.getGraph().getStartDestinationId(), false, true)
+                    .build();
+
+            bottomNavigationView.setOnItemSelectedListener(item -> {
+                int itemId = item.getItemId();
+                if (navController.getCurrentDestination() != null && itemId == navController.getCurrentDestination().getId()) {
+                    return true;
+                }
+                if (itemId == R.id.nav_home || itemId == R.id.nav_calendario || itemId == R.id.nav_receita) {
+                    navController.navigate(itemId, null, navOptionsAbas);
+                    return true;
+                }
+                return NavigationUI.onNavDestinationSelected(item, navController);
+            });
 
             navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
-                if (destination.getId() == R.id.nav_settings
-                        || destination.getId() == R.id.nav_checklist_insumos
-                        || destination.getId() == R.id.nav_checklist_utensilios
-                        || destination.getId() == R.id.nav_detalhes_receita) {
+                int destId = destination.getId();
+                if (destId == R.id.nav_checklist_insumos
+                        || destId == R.id.nav_checklist_utensilios
+                        || destId == R.id.nav_detalhes_receita
+                        || destId == R.id.nav_settings) {
                     bottomNavigationView.setVisibility(android.view.View.GONE);
                 } else {
                     bottomNavigationView.setVisibility(android.view.View.VISIBLE);
+                    Menu menu = bottomNavigationView.getMenu();
+                    MenuItem menuItem = menu.findItem(destId);
+                    if (menuItem != null) {
+                        menuItem.setChecked(true);
+                    }
                 }
             });
         }
     }
 
-
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         boolean result = super.onCreateOptionsMenu(menu);
-        // Using findViewById because NavigationView exists in different layout files
-        // between w600dp and w1240dp
         NavigationView navView = findViewById(R.id.nav_view);
         if (navView == null) {
-            // The navigation drawer already has the items including the items in the overflow menu
-            // We only inflate the overflow menu if the navigation drawer isn't visible
             getMenuInflater().inflate(R.menu.overflow, menu);
-
-            Connection conexao = ConexaoMySQL.conectar();
-            if (conexao != null) {
-                Log.d("Conexão", "Conexão estabelecida com sucesso!");
-                // Faça suas operações de banco de dados aqui
-                ConexaoMySQL.fecharConexao(conexao);
-            } else {
-                Log.d("Conexão", "Erro ao conectar ao banco de dados!");
-            }
-
         }
         return result;
     }
 
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == R.id.nav_settings) {
-            NavController navController = Navigation.findNavController(this, R.id.nav_host_fragment_content_main);
+        int id = item.getItemId();
+        NavController navController = Navigation.findNavController(this, R.id.nav_host_fragment_content_main);
+
+        if (id == R.id.nav_profile || id == R.id.nav_settings) {
             navController.navigate(R.id.nav_settings);
+            return true;
+        } else if (id == R.id.nav_sair) {
+            efetuarLogout();
+            return true;
         }
+
         return super.onOptionsItemSelected(item);
     }
 
@@ -111,5 +142,19 @@ public class MainActivity extends AppCompatActivity {
         NavController navController = Navigation.findNavController(this, R.id.nav_host_fragment_content_main);
         return NavigationUI.navigateUp(navController, mAppBarConfiguration)
                 || super.onSupportNavigateUp();
+    }
+
+    private void efetuarLogout() {
+        CacheManager.limparTodoCache(this);
+
+        SharedPreferences prefs = getSharedPreferences("SessaoApp", MODE_PRIVATE);
+        prefs.edit().clear().apply();
+
+        Toast.makeText(this, "Sessão encerrada", Toast.LENGTH_SHORT).show();
+
+        Intent intent = new Intent(this, LoginActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        finish();
     }
 }
