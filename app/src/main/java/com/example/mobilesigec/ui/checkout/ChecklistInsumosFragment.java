@@ -87,6 +87,7 @@ public class ChecklistInsumosFragment extends Fragment {
         rvInsumos.setLayoutManager(new LinearLayoutManager(getContext()));
 
         progressBarInsumos = view.findViewById(R.id.progress_bar_insumos);
+        progressBarInsumos.setIndicatorColor(Color.parseColor("#F7941D"));
         tvProgressoTexto = view.findViewById(R.id.tv_progresso_texto_insumos);
         tvProgressoPorcentagem = view.findViewById(R.id.tv_progresso_porcentagem_insumos);
         progressLoading = view.findViewById(R.id.progress_loading);
@@ -354,7 +355,6 @@ public class ChecklistInsumosFragment extends Fragment {
             String jsonItensCache = CacheManager.obterJson(requireContext(), chaveCacheItens, CacheManager.TEMPO_EXPIRACAO_PADRAO);
             if (jsonItensCache != null) {
                 List<InsumoModelo> insumosCache = desserializarInsumos(jsonItensCache);
-                // Ignora o cache se ele estiver vazio ([]) para forçar a busca no banco
                 if (!insumosCache.isEmpty()) {
                     listaInsumosAtual.addAll(insumosCache);
                     this.carregandoDados = false;
@@ -418,7 +418,6 @@ public class ChecklistInsumosFragment extends Fragment {
                     listaInsumosAtual.addAll(carregados);
                     this.carregandoDados = false;
 
-                    // Só salva no cache se realmente houver itens carregados
                     if (finalConexaoOk && !carregados.isEmpty() && getContext() != null) {
                         salvarEstadoChecklistNoCache();
                     }
@@ -512,7 +511,6 @@ public class ChecklistInsumosFragment extends Fragment {
             return;
         }
 
-        // Salva o estado atual dos itens marcados no cache local
         salvarEstadoChecklistNoCache();
 
         Toast.makeText(

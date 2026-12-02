@@ -1,5 +1,7 @@
 package com.example.mobilesigec.adapter;
 
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -45,12 +47,29 @@ public class UtensilioAdapter extends RecyclerView.Adapter<UtensilioAdapter.Uten
         holder.cbItem.setOnCheckedChangeListener(null);
         holder.cbItem.setChecked(utensilio.isMarcado());
 
+        aplicarEstiloMarcado(holder, utensilio.isMarcado());
+
         holder.cbItem.setOnCheckedChangeListener((buttonView, isChecked) -> {
             utensilio.setMarcado(isChecked);
+            aplicarEstiloMarcado(holder, isChecked);
             if (listener != null) {
                 listener.onItemCheckChanged();
             }
         });
+
+        holder.itemView.setOnClickListener(v -> holder.cbItem.toggle());
+    }
+
+    private void aplicarEstiloMarcado(UtensilioViewHolder holder, boolean isMarcado) {
+        if (isMarcado) {
+            holder.itemView.setBackgroundColor(Color.parseColor("#FEF3C7"));
+            holder.tvItemNome.setPaintFlags(holder.tvItemNome.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            holder.tvItemNome.setTextColor(Color.parseColor("#9CA3AF"));
+        } else {
+            holder.itemView.setBackgroundResource(R.drawable.edit_text_bg);
+            holder.tvItemNome.setPaintFlags(holder.tvItemNome.getPaintFlags() & (~Paint.STRIKE_THRU_TEXT_FLAG));
+            holder.tvItemNome.setTextColor(Color.parseColor("#002747"));
+        }
     }
 
     @Override
