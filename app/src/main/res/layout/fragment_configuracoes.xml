@@ -63,16 +63,6 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/tvUnidade"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:text="Unidade: Senac Aclimação"
-                            android:textColor="#FFFFFF"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
-
-                        <TextView
                             android:id="@+id/tvEmailInstitucional"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"

@@ -48,16 +48,19 @@ public class SettingsFragment extends Fragment {
 
     public SettingsFragment() {}
 
+    // [ALTERAÇÃO 1]: Adicionado o atributo nomeUnidade e atualizado o construtor
     private static class TurmaPerfilInfo {
         int idTurma;
         String nomeTurma;
         String nomeLaboratorio;
+        String nomeUnidade;
         int totalAlunos;
 
-        TurmaPerfilInfo(int idTurma, String nomeTurma, String nomeLaboratorio, int totalAlunos) {
+        TurmaPerfilInfo(int idTurma, String nomeTurma, String nomeLaboratorio, String nomeUnidade, int totalAlunos) {
             this.idTurma = idTurma;
             this.nomeTurma = nomeTurma;
             this.nomeLaboratorio = nomeLaboratorio;
+            this.nomeUnidade = nomeUnidade;
             this.totalAlunos = totalAlunos;
         }
     }
@@ -75,7 +78,6 @@ public class SettingsFragment extends Fragment {
         swipeRefreshSettings = view.findViewById(R.id.swipe_refresh_settings);
         tvNomeInstrutor = view.findViewById(R.id.tvNomeInstrutor);
         tvEmailInstitucional = view.findViewById(R.id.tvEmailInstitucional);
-        tvUnidade = view.findViewById(R.id.tvUnidade);
         tvTurmasAtivas = view.findViewById(R.id.tvTurmasAtivas);
         containerTurmas = view.findViewById(R.id.container_turmas);
         progressLoadingPerfil = view.findViewById(R.id.progress_loading_perfil);
@@ -215,10 +217,12 @@ public class SettingsFragment extends Fragment {
                     int targetId = prefs.getInt("ID_USUARIO", idUsuarioLogado);
 
                     if (targetId != -1) {
-                        String sqlTurmas = "SELECT t.id_turma, t.nome_turma, l.nome_laboratorio " +
+                        // [ALTERAÇÃO 2]: Adicionado INNER JOIN com a tabela 'unidade' para trazer u.nome_unidade
+                        String sqlTurmas = "SELECT t.id_turma, t.nome_turma, l.nome_laboratorio, u.nome_unidade " +
                                 "FROM turma t " +
                                 "INNER JOIN usuario_turma ut ON t.id_turma = ut.id_turma " +
                                 "INNER JOIN laboratorio l ON t.id_laboratorio = l.id_laboratorio " +
+                                "INNER JOIN unidade u ON l.id_unidade = u.id_unidade " +
                                 "WHERE ut.id_usuario = ? AND t.situacao = 'A'";
 
                         try (PreparedStatement stmtT = con.prepareStatement(sqlTurmas)) {
@@ -228,7 +232,19 @@ public class SettingsFragment extends Fragment {
                                     int idT = rsT.getInt("id_turma");
                                     String nomeT = rsT.getString("nome_turma");
                                     String nomeL = rsT.getString("nome_laboratorio");
-                                    listaTurmas.add(new TurmaPerfilInfo(idT, nomeT, nomeL, 0));
+                                    String nomeU = rsT.getString("nome_unidade"); // <-- Captura o nome da unidade
+
+                                    listaTurmas.add(new TurmaPerfilInfo(idT, nomeT, nomeL, nomeU, 0));
+
+                                    // Atualiza também a unidade do card superior azul escuro
+                                    if (listaTurmas.size() == 1 && nomeU != null) {
+                                        final String primeiraUnidade = nomeU;
+                                        if (getActivity() != null) {
+                                            getActivity().runOnUiThread(() -> {
+                                                if (tvUnidade != null) tvUnidade.setText("Unidade: " + primeiraUnidade);
+                                            });
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -283,12 +299,13 @@ public class SettingsFragment extends Fragment {
             tvEmailInstitucional.setText("E-mail: " + email);
         }
 
-        if (tvUnidade != null) {
-            tvUnidade.setText("Unidade: Senac Aclimação");
-        }
-
         if (tvTurmasAtivas != null) {
             tvTurmasAtivas.setText(String.valueOf(turmas.size()));
+        }
+
+        // [ALTERAÇÃO 3]: Garante que o card superior também receba a unidade ao carregar do cache
+        if (tvUnidade != null && !turmas.isEmpty() && turmas.get(0).nomeUnidade != null) {
+            tvUnidade.setText("Unidade: " + turmas.get(0).nomeUnidade);
         }
 
         renderizarCardsTurmas(turmas);
@@ -302,6 +319,7 @@ public class SettingsFragment extends Fragment {
                 obj.put("idTurma", t.idTurma);
                 obj.put("nomeTurma", t.nomeTurma);
                 obj.put("nomeLaboratorio", t.nomeLaboratorio);
+                obj.put("nomeUnidade", t.nomeUnidade); // [ALTERAÇÃO 4]: Salva nomeUnidade no cache JSON
                 obj.put("totalAlunos", t.totalAlunos);
                 array.put(obj);
             } catch (Exception ignored) {}
@@ -320,6 +338,7 @@ public class SettingsFragment extends Fragment {
                         obj.getInt("idTurma"),
                         obj.getString("nomeTurma"),
                         obj.getString("nomeLaboratorio"),
+                        obj.optString("nomeUnidade", "Não informada"), // [ALTERAÇÃO 5]: Lê nomeUnidade do cache JSON
                         obj.optInt("totalAlunos", 0)
                 ));
             } catch (Exception ignored) {}
@@ -400,6 +419,20 @@ public class SettingsFragment extends Fragment {
             tvTurmaNome.setTextSize(15);
             tvTurmaNome.setTypeface(null, android.graphics.Typeface.BOLD);
             mainLayout.addView(tvTurmaNome);
+
+            // [ALTERAÇÃO 6]: Novo TextView exibindo "Unidade: <nome>" exatamente na posição da marca amarela
+            TextView tvCardUnidade = new TextView(getContext());
+            LinearLayout.LayoutParams unidadeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            unidadeParams.setMargins(0, (int) (4 * density), 0, 0);
+            tvCardUnidade.setLayoutParams(unidadeParams);
+            String unidadeTexto = (turma.nomeUnidade != null && !turma.nomeUnidade.isEmpty())
+                    ? turma.nomeUnidade : "Não informada";
+            tvCardUnidade.setText("Unidade: " + unidadeTexto);
+            tvCardUnidade.setTextColor(Color.parseColor("#475569"));
+            tvCardUnidade.setTextSize(13);
+            tvCardUnidade.setTypeface(null, android.graphics.Typeface.BOLD);
+            mainLayout.addView(tvCardUnidade);
 
             LinearLayout statsLayout = new LinearLayout(getContext());
             statsLayout.setOrientation(LinearLayout.VERTICAL);
