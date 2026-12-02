@@ -3,7 +3,12 @@ package com.example.mobilesigec.ui.settings;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -14,6 +19,10 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -41,23 +50,23 @@ public class SettingsFragment extends Fragment {
     private SwipeRefreshLayout swipeRefreshSettings;
     private TextView tvNomeInstrutor;
     private TextView tvEmailInstitucional;
-    private TextView tvUnidade;
+    // [REMOVIDO]: private TextView tvUnidade; (agora a unidade aparece apenas nos cards de turma)
     private TextView tvTurmasAtivas;
     private LinearLayout containerTurmas;
     private ProgressBar progressLoadingPerfil;
-
-    public SettingsFragment() {}
 
     private static class TurmaPerfilInfo {
         int idTurma;
         String nomeTurma;
         String nomeLaboratorio;
+        String nomeUnidade;
         int totalAlunos;
 
-        TurmaPerfilInfo(int idTurma, String nomeTurma, String nomeLaboratorio, int totalAlunos) {
+        TurmaPerfilInfo(int idTurma, String nomeTurma, String nomeLaboratorio, String nomeUnidade, int totalAlunos) {
             this.idTurma = idTurma;
             this.nomeTurma = nomeTurma;
             this.nomeLaboratorio = nomeLaboratorio;
+            this.nomeUnidade = nomeUnidade;
             this.totalAlunos = totalAlunos;
         }
     }
@@ -75,20 +84,72 @@ public class SettingsFragment extends Fragment {
         swipeRefreshSettings = view.findViewById(R.id.swipe_refresh_settings);
         tvNomeInstrutor = view.findViewById(R.id.tvNomeInstrutor);
         tvEmailInstitucional = view.findViewById(R.id.tvEmailInstitucional);
-        tvUnidade = view.findViewById(R.id.tvUnidade);
+        // [REMOVIDO]: tvUnidade = view.findViewById(R.id.tvUnidade);
         tvTurmasAtivas = view.findViewById(R.id.tvTurmasAtivas);
         containerTurmas = view.findViewById(R.id.container_turmas);
         progressLoadingPerfil = view.findViewById(R.id.progress_loading_perfil);
 
         if (swipeRefreshSettings != null) {
             swipeRefreshSettings.setColorSchemeColors(
-                    Color.parseColor("#002747"),
-                    Color.parseColor("#F7941D")
+                    ContextCompat.getColor(requireContext(), R.color.primary),
+                    ContextCompat.getColor(requireContext(), R.color.accent_orange)
             );
             swipeRefreshSettings.setOnRefreshListener(() -> carregarDadosPerfilEPerfilBanco(true));
         }
 
         carregarDadosPerfilEPerfilBanco(false);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        aplicarEstiloTopBarPerfil(true);
+    }
+
+    @Override
+    public void onPause() {
+        aplicarEstiloTopBarPerfil(false);
+        super.onPause();
+    }
+
+    private void aplicarEstiloTopBarPerfil(boolean ativarAzul) {
+        if (!(getActivity() instanceof AppCompatActivity)) return;
+        AppCompatActivity activity = (AppCompatActivity) getActivity();
+
+        int corAzul = ContextCompat.getColor(activity, R.color.primary); // #002747
+        int corBranca = ContextCompat.getColor(activity, R.color.white);
+
+        ActionBar actionBar = activity.getSupportActionBar();
+        if (actionBar != null) {
+            actionBar.setElevation(0f);
+            if (ativarAzul) {
+                actionBar.setBackgroundDrawable(new ColorDrawable(corAzul));
+            } else {
+                actionBar.setBackgroundDrawable(new ColorDrawable(corBranca));
+            }
+        }
+
+        int toolbarId = activity.getResources().getIdentifier("toolbar", "id", activity.getPackageName());
+        if (toolbarId != 0) {
+            View viewToolbar = activity.findViewById(toolbarId);
+            if (viewToolbar instanceof Toolbar) {
+                Toolbar toolbar = (Toolbar) viewToolbar;
+                toolbar.setBackgroundColor(ativarAzul ? corAzul : corBranca);
+                toolbar.setTitleTextColor(ativarAzul ? corBranca : corAzul);
+                Drawable navIcon = toolbar.getNavigationIcon();
+                if (navIcon != null) {
+                    navIcon.setColorFilter(ativarAzul ? corBranca : corAzul, PorterDuff.Mode.SRC_ATOP);
+                }
+                Drawable overflowIcon = toolbar.getOverflowIcon();
+                if (overflowIcon != null) {
+                    overflowIcon.setColorFilter(ativarAzul ? corBranca : corAzul, PorterDuff.Mode.SRC_ATOP);
+                }
+            }
+        }
+
+        if (activity.getWindow() != null) {
+            activity.getWindow().setStatusBarColor(ativarAzul ? corAzul : corBranca);
+        }
     }
 
     private void encerrarAnimacaoRefresh() {
@@ -215,10 +276,11 @@ public class SettingsFragment extends Fragment {
                     int targetId = prefs.getInt("ID_USUARIO", idUsuarioLogado);
 
                     if (targetId != -1) {
-                        String sqlTurmas = "SELECT t.id_turma, t.nome_turma, l.nome_laboratorio " +
+                        String sqlTurmas = "SELECT t.id_turma, t.nome_turma, l.nome_laboratorio, u.nome_unidade " +
                                 "FROM turma t " +
                                 "INNER JOIN usuario_turma ut ON t.id_turma = ut.id_turma " +
                                 "INNER JOIN laboratorio l ON t.id_laboratorio = l.id_laboratorio " +
+                                "INNER JOIN unidade u ON l.id_unidade = u.id_unidade " +
                                 "WHERE ut.id_usuario = ? AND t.situacao = 'A'";
 
                         try (PreparedStatement stmtT = con.prepareStatement(sqlTurmas)) {
@@ -228,7 +290,10 @@ public class SettingsFragment extends Fragment {
                                     int idT = rsT.getInt("id_turma");
                                     String nomeT = rsT.getString("nome_turma");
                                     String nomeL = rsT.getString("nome_laboratorio");
-                                    listaTurmas.add(new TurmaPerfilInfo(idT, nomeT, nomeL, 0));
+                                    String nomeU = rsT.getString("nome_unidade");
+
+                                    listaTurmas.add(new TurmaPerfilInfo(idT, nomeT, nomeL, nomeU, 0));
+                                    // [REMOVIDO]: Bloco que atualizava tvUnidade no card superior
                                 }
                             }
                         }
@@ -283,13 +348,11 @@ public class SettingsFragment extends Fragment {
             tvEmailInstitucional.setText("E-mail: " + email);
         }
 
-        if (tvUnidade != null) {
-            tvUnidade.setText("Unidade: Senac Aclimação");
-        }
-
         if (tvTurmasAtivas != null) {
             tvTurmasAtivas.setText(String.valueOf(turmas.size()));
         }
+
+        // [REMOVIDO]: Bloco que preenchia tvUnidade no card superior
 
         renderizarCardsTurmas(turmas);
     }
@@ -302,6 +365,7 @@ public class SettingsFragment extends Fragment {
                 obj.put("idTurma", t.idTurma);
                 obj.put("nomeTurma", t.nomeTurma);
                 obj.put("nomeLaboratorio", t.nomeLaboratorio);
+                obj.put("nomeUnidade", t.nomeUnidade);
                 obj.put("totalAlunos", t.totalAlunos);
                 array.put(obj);
             } catch (Exception ignored) {}
@@ -320,6 +384,7 @@ public class SettingsFragment extends Fragment {
                         obj.getInt("idTurma"),
                         obj.getString("nomeTurma"),
                         obj.getString("nomeLaboratorio"),
+                        obj.optString("nomeUnidade", "Não informada"),
                         obj.optInt("totalAlunos", 0)
                 ));
             } catch (Exception ignored) {}
@@ -332,10 +397,14 @@ public class SettingsFragment extends Fragment {
 
         containerTurmas.removeAllViews();
 
+        int corAzulSigec = ContextCompat.getColor(getContext(), R.color.primary);        // #002747
+        int corLaranjaSigec = ContextCompat.getColor(getContext(), R.color.accent_orange); // #F7941D
+        int corTextoSecundario = ContextCompat.getColor(getContext(), R.color.text_secondary); // #64748B
+
         if (turmas.isEmpty()) {
             TextView tvEmpty = new TextView(getContext());
             tvEmpty.setText("Nenhuma turma ativa vinculada ao instrutor.");
-            tvEmpty.setTextColor(Color.parseColor("#64748B"));
+            tvEmpty.setTextColor(corTextoSecundario);
             tvEmpty.setTextSize(14);
             tvEmpty.setPadding(0, 16, 0, 16);
             containerTurmas.addView(tvEmpty);
@@ -364,7 +433,7 @@ public class SettingsFragment extends Fragment {
             LinearLayout headerLayout = new LinearLayout(getContext());
             headerLayout.setOrientation(LinearLayout.HORIZONTAL);
             android.graphics.drawable.GradientDrawable headerBg = new android.graphics.drawable.GradientDrawable();
-            headerBg.setColor(Color.parseColor("#0B1A30"));
+            headerBg.setColor(corAzulSigec); // Azul SIGEC #002747
             headerBg.setCornerRadius(10 * density);
             headerLayout.setBackground(headerBg);
             int p12 = (int) (12 * density);
@@ -383,7 +452,7 @@ public class SettingsFragment extends Fragment {
 
             TextView tvHeaderAno = new TextView(getContext());
             tvHeaderAno.setText("SIGEC 2026");
-            tvHeaderAno.setTextColor(Color.parseColor("#D97706"));
+            tvHeaderAno.setTextColor(corLaranjaSigec); // Laranja SIGEC #F7941D
             tvHeaderAno.setTextSize(12);
             tvHeaderAno.setTypeface(null, android.graphics.Typeface.BOLD);
             headerLayout.addView(tvHeaderAno);
@@ -396,10 +465,24 @@ public class SettingsFragment extends Fragment {
             nomeParams.setMargins(0, (int) (12 * density), 0, 0);
             tvTurmaNome.setLayoutParams(nomeParams);
             tvTurmaNome.setText(turma.nomeTurma + " • " + turma.nomeLaboratorio);
-            tvTurmaNome.setTextColor(Color.parseColor("#0B1A30"));
+            tvTurmaNome.setTextColor(corAzulSigec); // Azul SIGEC #002747
             tvTurmaNome.setTextSize(15);
             tvTurmaNome.setTypeface(null, android.graphics.Typeface.BOLD);
             mainLayout.addView(tvTurmaNome);
+
+            // Exibe a Unidade logo abaixo do nome da turma
+            TextView tvCardUnidade = new TextView(getContext());
+            LinearLayout.LayoutParams unidadeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            unidadeParams.setMargins(0, (int) (4 * density), 0, 0);
+            tvCardUnidade.setLayoutParams(unidadeParams);
+            String unidadeTexto = (turma.nomeUnidade != null && !turma.nomeUnidade.isEmpty())
+                    ? turma.nomeUnidade : "Não informada";
+            tvCardUnidade.setText("Unidade: " + unidadeTexto);
+            tvCardUnidade.setTextColor(corTextoSecundario);
+            tvCardUnidade.setTextSize(13);
+            tvCardUnidade.setTypeface(null, android.graphics.Typeface.BOLD);
+            mainLayout.addView(tvCardUnidade);
 
             LinearLayout statsLayout = new LinearLayout(getContext());
             statsLayout.setOrientation(LinearLayout.VERTICAL);
@@ -412,7 +495,7 @@ public class SettingsFragment extends Fragment {
             TextView tvLabLabel = new TextView(getContext());
             tvLabLabel.setText("Laboratório");
             tvLabLabel.setGravity(android.view.Gravity.CENTER);
-            tvLabLabel.setTextColor(Color.parseColor("#0B1A30"));
+            tvLabLabel.setTextColor(corAzulSigec); // Azul SIGEC #002747
             tvLabLabel.setTextSize(15);
             tvLabLabel.setTypeface(null, android.graphics.Typeface.BOLD);
             statsLayout.addView(tvLabLabel);
@@ -420,7 +503,7 @@ public class SettingsFragment extends Fragment {
             TextView tvLabVal = new TextView(getContext());
             tvLabVal.setText(turma.nomeLaboratorio);
             tvLabVal.setGravity(android.view.Gravity.CENTER);
-            tvLabVal.setTextColor(Color.parseColor("#D97706"));
+            tvLabVal.setTextColor(corLaranjaSigec); // Laranja SIGEC #F7941D
             tvLabVal.setTextSize(16);
             tvLabVal.setTypeface(null, android.graphics.Typeface.BOLD);
             statsLayout.addView(tvLabVal);
