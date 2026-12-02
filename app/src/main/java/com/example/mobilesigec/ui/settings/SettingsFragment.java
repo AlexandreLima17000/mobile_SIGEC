@@ -124,14 +124,8 @@ public class SettingsFragment extends Fragment {
             actionBar.setElevation(0f);
             if (ativarAzul) {
                 actionBar.setBackgroundDrawable(new ColorDrawable(corAzul));
-                SpannableString tituloBranco = new SpannableString("Perfil");
-                tituloBranco.setSpan(new ForegroundColorSpan(corBranca), 0, tituloBranco.length(), 0);
-                actionBar.setTitle(tituloBranco);
             } else {
                 actionBar.setBackgroundDrawable(new ColorDrawable(corBranca));
-                SpannableString tituloAzul = new SpannableString("Perfil");
-                tituloAzul.setSpan(new ForegroundColorSpan(corAzul), 0, tituloAzul.length(), 0);
-                actionBar.setTitle(tituloAzul);
             }
         }
 
