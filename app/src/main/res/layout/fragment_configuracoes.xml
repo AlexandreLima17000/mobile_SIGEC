@@ -4,14 +4,14 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F6F9"
-    tools:context="com.example.mobilesigec.settings.SettingsFragment">
+    android:background="@color/background_gray"
+    tools:context="com.example.mobilesigec.ui.settings.SettingsFragment">
 
     <ProgressBar
         android:id="@+id/progress_loading_perfil"
         android:layout_width="36dp"
         android:layout_height="36dp"
-        android:indeterminateTint="#0B1A30"
+        android:indeterminateTint="@color/primary"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -30,46 +30,66 @@
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true"
-            android:padding="20dp">
+            android:fillViewport="true">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- Card Superior do Usuário (Destaque) -->
+                <!-- Card Superior Full-Width (0dp de borda arredondada) e Azul SIGEC -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="20dp"
-                    app:cardBackgroundColor="#0B1A30"
-                    app:cardCornerRadius="20dp"
-                    app:cardElevation="3dp">
+                    app:cardBackgroundColor="@color/primary"
+                    app:cardCornerRadius="0dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="24dp">
+                        android:paddingStart="24dp"
+                        android:paddingTop="12dp"
+                        android:paddingEnd="24dp"
+                        android:paddingBottom="26dp">
 
-                        <TextView
-                            android:id="@+id/tvNomeInstrutor"
-                            android:layout_width="wrap_content"
+                        <!-- Saudação "Olá," em Laranja + Nome do Usuário -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Instrutor SIGEC"
-                            android:textColor="#FFFFFF"
-                            android:textSize="28sp"
-                            android:textStyle="bold" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Olá, "
+                                android:textColor="@color/accent_orange"
+                                android:textSize="28sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvNomeInstrutor"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Instrutor SIGEC"
+                                android:textColor="@color/white"
+                                android:textSize="28sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <!-- [ALTERAÇÃO XML 1]: Removido tvUnidade daqui (agora fica apenas nos cards) -->
 
                         <TextView
                             android:id="@+id/tvEmailInstitucional"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="8dp"
                             android:text="E-mail: --"
-                            android:textColor="#FFFFFF"
-                            android:textSize="16sp"
+                            android:textColor="@color/primary_fixed_dim"
+                            android:textSize="14sp"
                             android:textStyle="bold" />
 
                         <!-- Indicador Consolidado de Turmas Ativas -->
@@ -84,8 +104,8 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/turmas_ativas"
-                                android:textColor="#FFFFFF"
-                                android:textSize="20sp"
+                                android:textColor="@color/white"
+                                android:textSize="18sp"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -94,31 +114,53 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="0"
-                                android:textColor="#D97706"
-                                android:textSize="24sp"
+                                android:textColor="@color/accent_orange"
+                                android:textSize="26sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Titulo da Secao de Turmas -->
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:text="TURMAS / LABORATÓRIOS ALOCADOS"
-                    android:textColor="#0B1A30"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.05" />
+                <!-- [ALTERAÇÃO XML 2]: Filete de Luz Laranja/Azul na base do banner -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:background="@drawable/bg_banner_light_border" />
 
-                <!-- Container Dinâmico de Turmas do Instrutor -->
+                <!-- [ALTERAÇÃO XML 3]: Sombra projetada suave separando o cabeçalho do conteúdo -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="12dp"
+                    android:background="@drawable/bg_banner_bottom_shadow" />
+
+                <!-- Área da Lista de Turmas -->
                 <LinearLayout
-                    android:id="@+id/container_turmas"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:orientation="vertical"
+                    android:paddingStart="20dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="20dp"
+                    android:paddingBottom="20dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:letterSpacing="0.05"
+                        android:text="TURMAS / LABORATÓRIOS ALOCADOS"
+                        android:textColor="@color/primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/container_turmas"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                </LinearLayout>
 
             </LinearLayout>
         </ScrollView>
