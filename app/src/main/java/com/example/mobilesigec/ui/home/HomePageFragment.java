@@ -258,12 +258,37 @@ public class HomePageFragment extends Fragment {
                 listaTurmas
         ) {
             @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View view = super.getView(position, convertView, parent);
+                if (view instanceof TextView) {
+                    TextView texto = (TextView) view;
+                    TurmaModelo item = getItem(position);
+                    if (item != null) {
+                        texto.setText(item.getNomeTurma());
+                    }
+                    texto.setTextColor(Color.BLACK);
+                }
+                return view;
+            }
+
+            @Override
             public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                View dropView = super.getDropDownView(position, convertView, parent);
-                TextView texto = (TextView) dropView;
-                texto.setTextColor(Color.BLACK);
-                texto.setBackgroundColor(Color.WHITE);
-                return dropView;
+                View view = convertView;
+                if (view == null) {
+                    view = LayoutInflater.from(getContext()).inflate(R.layout.spinner_dropdown_two_lines, parent, false);
+                }
+                TurmaModelo item = getItem(position);
+                if (item != null) {
+                    TextView tvNomeTurma = view.findViewById(R.id.tvNomeTurma);
+                    TextView tvNomeUnidade = view.findViewById(R.id.tvNomeUnidade);
+                    if (tvNomeTurma != null) {
+                        tvNomeTurma.setText(item.getNomeTurma());
+                    }
+                    if (tvNomeUnidade != null) {
+                        tvNomeUnidade.setText(item.getUnidadeFormatada());
+                    }
+                }
+                return view;
             }
         };
 
