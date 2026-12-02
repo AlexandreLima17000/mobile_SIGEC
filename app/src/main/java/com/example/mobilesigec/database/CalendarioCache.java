@@ -179,15 +179,15 @@ public class CalendarioCache {
                                 "f.id_ficha, " +
                                 "f.nome_ficha, " +
                                 "f.preparo, " +
-                                "t.nome_turma " +
+                                "COALESCE(t.nome_turma, '') AS nome_turma " +
                                 "FROM agendamento a " +
                                 "INNER JOIN ficha f ON f.id_ficha = a.id_ficha " +
-                                "LEFT JOIN turma t ON t.id_turma = f.id_turma " +
+                                "LEFT JOIN turma t ON t.id_turma = COALESCE(a.id_turma, f.id_turma) " +
                                 "WHERE MONTH(a.data) = ? " +
                                 "AND YEAR(a.data) = ? " +
-                                "AND a.situacao = 'A' " +
-                                "AND f.situacao = 'A' " +
-                                "AND (f.id_turma = ? OR ? = -1) " +
+                                "AND (a.situacao = 'A' OR a.situacao = '1' OR a.situacao IS NULL) " +
+                                "AND (f.situacao = 'A' OR f.situacao = '1' OR f.situacao IS NULL) " +
+                                "AND (a.id_turma = ? OR f.id_turma = ? OR ? = -1) " +
                                 "ORDER BY a.data, f.nome_ficha";
 
                 try (PreparedStatement stmt = con.prepareStatement(sql)) {
@@ -195,6 +195,7 @@ public class CalendarioCache {
                     stmt.setInt(2, ano);
                     stmt.setInt(3, idTurma);
                     stmt.setInt(4, idTurma);
+                    stmt.setInt(5, idTurma);
 
                     try (ResultSet rs = stmt.executeQuery()) {
                         while (rs.next()) {
