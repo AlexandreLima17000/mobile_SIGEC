@@ -62,7 +62,6 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
     private MaterialButton btnLimparUtensilios;
     private MaterialButton btnConfirmarUtensilios;
-    private MaterialButton btnDevolverUtensilios;
 
     private int idFichaAtual = -1;
     private boolean carregandoDados = false;
@@ -88,15 +87,13 @@ public class ChecklistUtensiliosFragment extends Fragment {
         rvUtensilios.setLayoutManager(new LinearLayoutManager(getContext()));
 
         progressBarUtensilios = view.findViewById(R.id.progress_bar_utensilios);
+        progressBarUtensilios.setIndicatorColor(Color.parseColor("#F7941D"));
         tvProgressoTexto = view.findViewById(R.id.tv_progresso_texto_utensilios);
         tvProgressoPorcentagem = view.findViewById(R.id.tv_progresso_porcentagem_utensilios);
         progressLoading = view.findViewById(R.id.progress_loading_utensilios);
 
         btnLimparUtensilios = view.findViewById(R.id.btn_limpar_utensilios);
         btnConfirmarUtensilios = view.findViewById(R.id.btn_confirmar_utensilios);
-
-        btnDevolverUtensilios = view.findViewById(R.id.btn_devolver_utensilios);
-        btnDevolverUtensilios.setOnClickListener(v -> abrirDialogDevolucao());
 
         btnLimparUtensilios.setOnClickListener(v -> limparChecklist());
         btnConfirmarUtensilios.setOnClickListener(v -> confirmarUtensilios());
@@ -117,16 +114,15 @@ public class ChecklistUtensiliosFragment extends Fragment {
             swipeRefreshUtensilios.setRefreshing(false);
         }
     }
+
     private void mostrarNenhumaReceitaDisponivel() {
+        if (getContext() == null) return;
         ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(
                 requireContext(),
                 android.R.layout.simple_spinner_item,
-                new String[]{"Nenhuma receita disponível"}
+                new String[]{"Nenhuma receita agendada nesta semana"}
         );
-
-        spinnerAdapter.setDropDownViewResource(
-                android.R.layout.simple_spinner_dropdown_item
-        );
+        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
 
         spinnerReceitas.setAdapter(spinnerAdapter);
         spinnerReceitas.setEnabled(false);
@@ -134,52 +130,54 @@ public class ChecklistUtensiliosFragment extends Fragment {
         tvReceitaSelecionada.setText("Nenhuma receita disponível");
         tvLaboratorioSelecionado.setText("");
         tvTurmaSelecionada.setText("");
+        rvUtensilios.setAdapter(null);
+
+        listaUtensiliosAtual.clear();
+        atualizarProgresso();
     }
 
-
     private void carregarReceitasNoSpinner(boolean forcarAtualizacao) {
-        SharedPreferences prefs = requireActivity().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
+        if (getContext() == null) {
+            encerrarAnimacaoRefresh();
+            return;
+        }
+
+        SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
         int idUsuarioLogado = prefs.getInt("id_usuario", -1);
         if (idUsuarioLogado == -1) {
             idUsuarioLogado = prefs.getInt("ID_USUARIO", -1);
         }
         int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
 
-        if (idTurmaSelecionada == -1) {
-            encerrarAnimacaoRefresh();
-            return;
-        }
-
-        String dataHoje = new SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(new Date());
-        String chaveCacheReceitasDia = CacheManager.CHAVE_CHECKLIST_INSUMOS + "_receitas_dia_"
-                + idUsuarioLogado + "_" + idTurmaSelecionada + "_" + dataHoje;
-        if (idTurmaSelecionada == -1) {
-            mostrarNenhumaReceitaDisponivel();
-            return;
-        }
+        String semanaAtual = new SimpleDateFormat("yyyy_'W'ww", Locale.getDefault()).format(new Date());
+        String chaveCacheReceitasSemana = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_receitas_semana_"
+                + idUsuarioLogado + "_" + idTurmaSelecionada + "_" + semanaAtual;
 
         if (forcarAtualizacao) {
-            CacheManager.invalidarChave(requireContext(), chaveCacheReceitasDia);
+            CacheManager.invalidarChave(requireContext(), chaveCacheReceitasSemana);
             if (idFichaAtual != -1) {
                 CacheManager.invalidarChave(requireContext(), CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual);
             }
         } else {
-            String jsonReceitasCache = CacheManager.obterJson(requireContext(), chaveCacheReceitasDia, CacheManager.TEMPO_EXPIRACAO_PADRAO);
+            String jsonReceitasCache = CacheManager.obterJson(requireContext(), chaveCacheReceitasSemana, CacheManager.TEMPO_EXPIRACAO_PADRAO);
             if (jsonReceitasCache != null) {
                 List<ReceitaModelo> receitasCache = desserializarReceitasSpinner(jsonReceitasCache);
                 if (!receitasCache.isEmpty()) {
                     configurarSpinnerReceitas(receitasCache, false);
+                    encerrarAnimacaoRefresh();
                     return;
                 }
             }
         }
 
-        if (!forcarAtualizacao) {
+        if (!forcarAtualizacao && progressLoading != null) {
             progressLoading.setVisibility(View.VISIBLE);
         }
         spinnerReceitas.setEnabled(false);
 
         final int finalIdUsuario = idUsuarioLogado;
+        final int finalIdTurma = idTurmaSelecionada;
+
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
             List<ReceitaModelo> listaReceitas = new ArrayList<>();
@@ -188,38 +186,53 @@ public class ChecklistUtensiliosFragment extends Fragment {
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    String sql;
+                    StringBuilder sql = new StringBuilder();
+                    sql.append("SELECT DISTINCT f.id_ficha, f.nome_ficha, t.nome_turma, l.nome_laboratorio, a.data, ")
+                            .append("CASE WHEN DATE(a.data) = CURDATE() THEN 'Hoje' ELSE DATE_FORMAT(a.data, '%d/%m') END AS etiqueta_data ")
+                            .append("FROM agendamento a ")
+                            .append("INNER JOIN ficha f ON f.id_ficha = a.id_ficha ")
+                            .append("INNER JOIN turma t ON t.id_turma = a.id_turma ")
+                            .append("INNER JOIN laboratorio l ON l.id_laboratorio = t.id_laboratorio ");
+
                     if (finalIdUsuario != -1) {
-                        sql = "SELECT DISTINCT f.id_ficha, f.nome_ficha, t.nome_turma, l.nome_laboratorio " +
-                                "FROM agendamento a " +
-                                "INNER JOIN ficha f ON f.id_ficha = a.id_ficha " +
-                                "INNER JOIN turma t ON t.id_turma = f.id_turma " +
-                                "INNER JOIN laboratorio l ON l.id_laboratorio = t.id_laboratorio " +
-                                "INNER JOIN usuario_turma ut ON ut.id_turma = t.id_turma " +
-                                "WHERE ut.id_usuario = ? AND f.id_turma = ? AND DATE(a.data) = CURDATE() AND (a.situacao = 'A' OR a.situacao IS NULL OR a.situacao = '')";
-                    } else {
-                        sql = "SELECT DISTINCT f.id_ficha, f.nome_ficha, t.nome_turma, l.nome_laboratorio " +
-                                "FROM agendamento a " +
-                                "INNER JOIN ficha f ON f.id_ficha = a.id_ficha " +
-                                "INNER JOIN turma t ON t.id_turma = f.id_turma " +
-                                "INNER JOIN laboratorio l ON l.id_laboratorio = t.id_laboratorio " +
-                                "WHERE f.id_turma = ? AND DATE(a.data) = CURDATE() AND (a.situacao = 'A' OR a.situacao IS NULL OR a.situacao = '')";
+                        sql.append("INNER JOIN usuario_turma ut ON ut.id_turma = t.id_turma ");
                     }
 
-                    try (PreparedStatement stmt = con.prepareStatement(sql)) {
+                    sql.append("WHERE YEARWEEK(a.data, 1) = YEARWEEK(CURDATE(), 1) ")
+                            .append("AND (a.situacao = 'A' OR a.situacao IS NULL OR a.situacao = '') ");
+
+                    if (finalIdUsuario != -1) {
+                        sql.append("AND ut.id_usuario = ? ");
+                    }
+                    if (finalIdTurma != -1) {
+                        sql.append("AND a.id_turma = ? ");
+                    }
+
+                    sql.append("ORDER BY a.data ASC, f.nome_ficha ASC");
+
+                    try (PreparedStatement stmt = con.prepareStatement(sql.toString())) {
+                        int paramIndex = 1;
                         if (finalIdUsuario != -1) {
-                            stmt.setInt(1, finalIdUsuario);
-                            stmt.setInt(2, idTurmaSelecionada);
-                        } else {
-                            stmt.setInt(1, idTurmaSelecionada);
+                            stmt.setInt(paramIndex++, finalIdUsuario);
                         }
+                        if (finalIdTurma != -1) {
+                            stmt.setInt(paramIndex++, finalIdTurma);
+                        }
+
                         try (ResultSet rs = stmt.executeQuery()) {
                             while (rs.next()) {
+                                String nomeFicha = rs.getString("nome_ficha");
+                                String nomeTurma = rs.getString("nome_turma");
+                                String nomeLab = rs.getString("nome_laboratorio");
+                                String etiquetaData = rs.getString("etiqueta_data");
+
+                                String nomeExibicao = nomeFicha + " (" + nomeTurma + ") - " + etiquetaData;
+
                                 listaReceitas.add(new ReceitaModelo(
                                         rs.getInt("id_ficha"),
-                                        rs.getString("nome_ficha"),
-                                        rs.getString("nome_turma"),
-                                        rs.getString("nome_laboratorio")
+                                        nomeExibicao,
+                                        nomeTurma,
+                                        nomeLab
                                 ));
                             }
                         }
@@ -227,16 +240,25 @@ public class ChecklistUtensiliosFragment extends Fragment {
                 }
             } catch (Exception e) {
                 e.printStackTrace();
+                final String erroSql = e.getMessage();
+                if (getActivity() != null) {
+                    getActivity().runOnUiThread(() ->
+                            Toast.makeText(getContext(), "Erro ao buscar receitas: " + erroSql, Toast.LENGTH_LONG).show()
+                    );
+                }
             }
 
             if (conexaoOk && !listaReceitas.isEmpty() && getContext() != null) {
-                CacheManager.salvarJson(getContext(), chaveCacheReceitasDia, serializarReceitasSpinner(listaReceitas));
+                CacheManager.salvarJson(getContext(), chaveCacheReceitasSemana, serializarReceitasSpinner(listaReceitas));
             }
 
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
-                    progressLoading.setVisibility(View.GONE);
-                    spinnerReceitas.setEnabled(true);
+                    if (progressLoading != null) {
+                        progressLoading.setVisibility(View.GONE);
+                    }
+                    encerrarAnimacaoRefresh();
+
                     if (getContext() == null) return;
 
                     if (listaReceitas.isEmpty()) {
@@ -244,11 +266,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
                         return;
                     }
 
-                    if (!listaReceitas.isEmpty() && getContext() != null) {
-                        configurarSpinnerReceitas(listaReceitas, forcarAtualizacao);
-                    } else {
-                        encerrarAnimacaoRefresh();
-                    }
+                    spinnerReceitas.setEnabled(true);
+                    configurarSpinnerReceitas(listaReceitas, forcarAtualizacao);
                 });
             }
         });
@@ -260,11 +279,19 @@ public class ChecklistUtensiliosFragment extends Fragment {
             return;
         }
 
-        int posicaoMantida = 0;
+        int posicaoInicial = 0;
+
         if (idFichaAtual != -1) {
             for (int i = 0; i < listaReceitas.size(); i++) {
                 if (listaReceitas.get(i).getIdReceita() == idFichaAtual) {
-                    posicaoMantida = i;
+                    posicaoInicial = i;
+                    break;
+                }
+            }
+        } else {
+            for (int i = 0; i < listaReceitas.size(); i++) {
+                if (listaReceitas.get(i).getNomeReceita().endsWith("- Hoje")) {
+                    posicaoInicial = i;
                     break;
                 }
             }
@@ -277,29 +304,40 @@ public class ChecklistUtensiliosFragment extends Fragment {
         );
         spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerReceitas.setAdapter(spinnerAdapter);
+        spinnerReceitas.setEnabled(true);
 
-        final int posInicial = posicaoMantida;
+        spinnerReceitas.setOnItemSelectedListener(null);
+        spinnerReceitas.setSelection(posicaoInicial, false);
+
+        ReceitaModelo inicial = listaReceitas.get(posicaoInicial);
+        atualizarCabecalhoReceita(inicial);
+        carregarUtensiliosDaReceita(inicial.getIdReceita(), forcarAtualizacaoItens);
+
         spinnerReceitas.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 ReceitaModelo receitaSelecionada = (ReceitaModelo) parent.getItemAtPosition(position);
-                tvReceitaSelecionada.setText("Receita: " + receitaSelecionada.getNomeReceita());
-                tvLaboratorioSelecionado.setText(receitaSelecionada.getNomeLaboratorio());
-                tvTurmaSelecionada.setText(receitaSelecionada.getNomeTurma() + " • " + receitaSelecionada.getNomeLaboratorio());
-
-                carregarUtensiliosDaReceita(receitaSelecionada.getIdReceita(), forcarAtualizacaoItens);
+                if (receitaSelecionada.getIdReceita() != idFichaAtual) {
+                    atualizarCabecalhoReceita(receitaSelecionada);
+                    carregarUtensiliosDaReceita(receitaSelecionada.getIdReceita(), forcarAtualizacaoItens);
+                }
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
         });
+    }
 
-        spinnerReceitas.setSelection(posInicial, false);
-        ReceitaModelo inicial = listaReceitas.get(posInicial);
-        tvReceitaSelecionada.setText("Receita: " + inicial.getNomeReceita());
-        tvLaboratorioSelecionado.setText(inicial.getNomeLaboratorio());
-        tvTurmaSelecionada.setText(inicial.getNomeTurma() + " • " + inicial.getNomeLaboratorio());
-        carregarUtensiliosDaReceita(inicial.getIdReceita(), forcarAtualizacaoItens);
+    private void atualizarCabecalhoReceita(ReceitaModelo receita) {
+        String nomeLimpo = receita.getNomeReceita();
+        int idxParenteses = nomeLimpo.indexOf(" (");
+        if (idxParenteses != -1) {
+            nomeLimpo = nomeLimpo.substring(0, idxParenteses);
+        }
+
+        tvReceitaSelecionada.setText("Receita: " + nomeLimpo);
+        tvLaboratorioSelecionado.setText(receita.getNomeLaboratorio());
+        tvTurmaSelecionada.setText(receita.getNomeTurma() + " • " + receita.getNomeLaboratorio());
     }
 
     private void carregarUtensiliosDaReceita(int idFicha, boolean forcarAtualizacao) {
@@ -322,15 +360,17 @@ public class ChecklistUtensiliosFragment extends Fragment {
             String jsonItensCache = CacheManager.obterJson(requireContext(), chaveCacheItens, CacheManager.TEMPO_EXPIRACAO_PADRAO);
             if (jsonItensCache != null) {
                 List<UtensilioModelo> utensiliosCache = desserializarUtensilios(jsonItensCache);
-                listaUtensiliosAtual.addAll(utensiliosCache);
-                this.carregandoDados = false;
-                exibirListaUtensilios();
-                encerrarAnimacaoRefresh();
-                return;
+                if (!utensiliosCache.isEmpty()) {
+                    listaUtensiliosAtual.addAll(utensiliosCache);
+                    this.carregandoDados = false;
+                    exibirListaUtensilios();
+                    encerrarAnimacaoRefresh();
+                    return;
+                }
             }
         }
 
-        if (!forcarAtualizacao) {
+        if (!forcarAtualizacao && progressLoading != null) {
             progressLoading.setVisibility(View.VISIBLE);
         }
 
@@ -342,10 +382,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    String sql = "SELECT u.id_utensilio, u.nome_utensilio, COALESCE(cu.quantidade, u.quantidade, 1) AS quantidade " +
+                    String sql = "SELECT u.id_utensilio, u.nome_utensilio, COALESCE(u.quantidade, 1) AS quantidade, " +
+                            "(cu.data_hora_saida IS NOT NULL AND cu.data_hora_entrada IS NULL) AS em_uso " +
                             "FROM checklist_utensilio cu " +
                             "INNER JOIN utensilio u ON cu.id_utensilio = u.id_utensilio " +
-                            "WHERE cu.id_ficha = ? AND (cu.situacao = 'A' OR cu.situacao IS NULL OR cu.situacao = '')";
+                            "WHERE cu.id_ficha = ? AND (cu.situacao = 'A' OR cu.situacao IS NULL OR cu.situacao = '') " +
+                            "ORDER BY cu.id_checklist_utensilio ASC";
 
                     try (PreparedStatement stmt = con.prepareStatement(sql)) {
                         stmt.setInt(1, idFicha);
@@ -355,24 +397,33 @@ public class ChecklistUtensiliosFragment extends Fragment {
                                 String nome = rs.getString("nome_utensilio");
                                 String qtd = String.valueOf(rs.getInt("quantidade"));
 
-                                carregados.add(new UtensilioModelo(idUtensilio, nome, qtd));
+                                UtensilioModelo modelo = new UtensilioModelo(idUtensilio, nome, qtd);
+                                carregados.add(modelo);
                             }
                         }
                     }
                 }
             } catch (Exception e) {
                 e.printStackTrace();
+                final String erroUtensilios = e.getMessage();
+                if (getActivity() != null) {
+                    getActivity().runOnUiThread(() ->
+                            Toast.makeText(getContext(), "Erro Utensílios: " + erroUtensilios, Toast.LENGTH_LONG).show()
+                    );
+                }
             }
 
             final boolean finalConexaoOk = conexaoOk;
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
-                    progressLoading.setVisibility(View.GONE);
+                    if (progressLoading != null) {
+                        progressLoading.setVisibility(View.GONE);
+                    }
                     listaUtensiliosAtual.clear();
                     listaUtensiliosAtual.addAll(carregados);
                     this.carregandoDados = false;
 
-                    if (finalConexaoOk && getContext() != null) {
+                    if (finalConexaoOk && !carregados.isEmpty() && getContext() != null) {
                         salvarEstadoChecklistNoCache();
                     }
 
@@ -411,12 +462,11 @@ public class ChecklistUtensiliosFragment extends Fragment {
         tvProgressoTexto.setText(itensMarcados + " de " + totalItens + " itens marcados");
         tvProgressoPorcentagem.setText(porcentagem + "%");
 
-        // Auto-save imediato no cache
         salvarEstadoChecklistNoCache();
     }
 
     private void salvarEstadoChecklistNoCache() {
-        if (carregandoDados || idFichaAtual == -1 || getContext() == null) return;
+        if (carregandoDados || idFichaAtual == -1 || listaUtensiliosAtual.isEmpty() || getContext() == null) return;
         String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual;
         CacheManager.salvarJson(getContext(), chaveCacheItens, serializarUtensilios(listaUtensiliosAtual));
     }
@@ -457,7 +507,9 @@ public class ChecklistUtensiliosFragment extends Fragment {
             return;
         }
 
-        progressLoading.setVisibility(View.VISIBLE);
+        if (progressLoading != null) {
+            progressLoading.setVisibility(View.VISIBLE);
+        }
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
             boolean sucesso = false;
@@ -484,12 +536,20 @@ public class ChecklistUtensiliosFragment extends Fragment {
                 }
             } catch (Exception e) {
                 e.printStackTrace();
+                final String erroConfirmar = e.getMessage();
+                if (getActivity() != null) {
+                    getActivity().runOnUiThread(() ->
+                            Toast.makeText(getContext(), "Erro ao confirmar: " + erroConfirmar, Toast.LENGTH_LONG).show()
+                    );
+                }
             }
 
             final boolean finalSucesso = sucesso;
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
-                    progressLoading.setVisibility(View.GONE);
+                    if (progressLoading != null) {
+                        progressLoading.setVisibility(View.GONE);
+                    }
                     if (finalSucesso) {
                         if (getContext() != null) {
                             CacheManager.invalidarChave(
@@ -500,109 +560,6 @@ public class ChecklistUtensiliosFragment extends Fragment {
                         Toast.makeText(getContext(), "Retirada de utensílios registrada com sucesso!", Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(getContext(), "Erro ao processar a retirada dos utensílios.", Toast.LENGTH_SHORT).show();
-                    }
-                });
-            }
-        });
-    }
-    private void abrirDialogDevolucao() {
-        Object itemSelecionado = spinnerReceitas.getSelectedItem();
-
-        if (!(itemSelecionado instanceof ReceitaModelo)) {
-            Toast.makeText(getContext(), "Nenhuma receita disponível.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        ReceitaModelo receitaSelecionada = (ReceitaModelo) itemSelecionado;
-        if (receitaSelecionada == null || listaUtensiliosAtual.isEmpty()) {
-            Toast.makeText(getContext(), "Nenhuma receita disponível.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        List<UtensilioModelo> utensiliosDevolvidos = new ArrayList<>();
-        for (UtensilioModelo utensilio : listaUtensiliosAtual) {
-            if (utensilio.isMarcado()) {
-                utensiliosDevolvidos.add(utensilio);
-            }
-        }
-
-        if (utensiliosDevolvidos.isEmpty()) {
-            Toast.makeText(getContext(), "Marque os itens que deseja devolver.", Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(requireContext());
-        View view = getLayoutInflater().inflate(R.layout.dialog_devolver_utensilio, null);
-        builder.setView(view);
-        android.app.AlertDialog dialog = builder.create();
-        dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-
-        Spinner spinnerEstado = view.findViewById(R.id.spinner_estado_utensilio);
-        String[] estados = {"PRONTO", "DANIFICADO", "EM_MANUTENCAO"};
-        ArrayAdapter<String> adapterEstado = new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_item, estados);
-        adapterEstado.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerEstado.setAdapter(adapterEstado);
-
-        android.widget.EditText etObservacao = view.findViewById(R.id.et_observacao_devolucao);
-
-        view.findViewById(R.id.btn_cancelar_devolucao).setOnClickListener(v -> dialog.dismiss());
-        view.findViewById(R.id.btn_confirmar_devolucao).setOnClickListener(v -> {
-            String estadoAtual = spinnerEstado.getSelectedItem().toString();
-            String observacao = etObservacao.getText().toString().trim();
-            processarDevolucao(utensiliosDevolvidos, estadoAtual, observacao, receitaSelecionada.getIdReceita(), dialog);
-        });
-
-        dialog.show();
-    }
-
-    private void processarDevolucao(List<UtensilioModelo> utensilios, String estadoAtual, String observacao, int idFicha, android.app.AlertDialog dialog) {
-        progressLoading.setVisibility(View.VISIBLE);
-        dialog.dismiss();
-
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
-            boolean sucesso = false;
-            try {
-                Connection con = ConexaoMySQL.conectar();
-                if (con != null) {
-                    con.setAutoCommit(false);
-
-                    String sqlDevolucao = "UPDATE checklist_utensilio SET data_hora_entrada = NOW(), estado_atual = ?, observacao = ? " +
-                            "WHERE id_ficha = ? AND id_utensilio = ?";
-                    PreparedStatement stmtDevolucao = con.prepareStatement(sqlDevolucao);
-
-                    for (UtensilioModelo utensilio : utensilios) {
-                        stmtDevolucao.setString(1, estadoAtual);
-                        stmtDevolucao.setString(2, observacao);
-                        stmtDevolucao.setInt(3, idFicha);
-                        stmtDevolucao.setInt(4, utensilio.getIdUtensilio());
-                        stmtDevolucao.executeUpdate();
-                    }
-                    stmtDevolucao.close();
-
-                    con.commit();
-                    sucesso = true;
-                    con.close();
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-
-            final boolean finalSucesso = sucesso;
-            if (getActivity() != null) {
-                getActivity().runOnUiThread(() -> {
-                    progressLoading.setVisibility(View.GONE);
-                    if (finalSucesso) {
-                        if (getContext() != null) {
-                            CacheManager.invalidarChave(
-                                    getContext(),
-                                    CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFicha
-                            );
-                        }
-                        Toast.makeText(getContext(), "Devolução registrada com sucesso!", Toast.LENGTH_LONG).show();
-                        limparChecklist();
-                    } else {
-                        Toast.makeText(getContext(), "Erro ao processar devolução no banco.", Toast.LENGTH_SHORT).show();
                     }
                 });
             }
