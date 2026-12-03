@@ -55,6 +55,17 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         holder.tvItemNome.setText(insumo.getNomeInsumo());
         holder.tvItemQuantidade.setText(insumo.getQuantidade() + " " + insumo.getUnidadeMedida());
 
+        // Desativa o clique e foco direto no CheckBox para o card inteiro controlar o clique sem artefato azul
+        holder.cbItem.setClickable(false);
+        holder.cbItem.setFocusable(false);
+        holder.cbItem.setFocusableInTouchMode(false);
+        holder.cbItem.setBackground(null);
+
+        if (holder.cbItem instanceof com.google.android.material.checkbox.MaterialCheckBox) {
+            ((com.google.android.material.checkbox.MaterialCheckBox) holder.cbItem).setButtonIconDrawable(null);
+        }
+
+        // Evita disparo indesejado ao reciclar a view
         holder.cbItem.setOnCheckedChangeListener(null);
 
         if (insumo.isJaConfirmadoBanco()) {
@@ -76,7 +87,19 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
             holder.cbItem.setChecked(insumo.isMarcado());
 
             aplicarEstiloMarcado(holder, insumo.isMarcado());
+        // Aplica o visual idêntico ao sistema Web
+        aplicarEstiloMarcado(holder, insumo.isMarcado());
 
+        // Clique único e uniforme em qualquer ponto do card (inclusive em cima do quadradinho)
+        holder.itemView.setOnClickListener(v -> {
+            boolean novoEstado = !insumo.isMarcado();
+            insumo.setMarcado(novoEstado);
+            holder.cbItem.setChecked(novoEstado);
+            aplicarEstiloMarcado(holder, novoEstado);
+            if (listener != null) {
+                listener.onItemCheckChanged();
+            }
+        });
             holder.cbItem.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 insumo.setMarcado(isChecked);
                 aplicarEstiloMarcado(holder, isChecked);
@@ -125,11 +148,13 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         Bitmap bitmap = Bitmap.createBitmap(tamanho, tamanho, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
 
+        // 1. Desenha o quadrado laranja (#F7941D) com cantos arredondados
         Paint paintFundo = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintFundo.setColor(Color.parseColor("#F7941D"));
         paintFundo.setStyle(Paint.Style.FILL);
         canvas.drawRoundRect(0, 0, tamanho, tamanho, raio, raio, paintFundo);
 
+        // 2. Desenha o sinal de check (✓) branco no centro
         Paint paintCheck = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintCheck.setColor(Color.WHITE);
         paintCheck.setStyle(Paint.Style.STROKE);
