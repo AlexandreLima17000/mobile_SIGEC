@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.widget.CompoundButtonCompat;
@@ -55,19 +56,37 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         holder.tvItemQuantidade.setText(insumo.getQuantidade() + " " + insumo.getUnidadeMedida());
 
         holder.cbItem.setOnCheckedChangeListener(null);
-        holder.cbItem.setChecked(insumo.isMarcado());
 
-        aplicarEstiloMarcado(holder, insumo.isMarcado());
+        if (insumo.isJaConfirmadoBanco()) {
+            // Item já baixado no estoque (Web ou Mobile): trava desmarcação acidental
+            insumo.setMarcado(true);
+            holder.cbItem.setChecked(true);
+            holder.cbItem.setEnabled(false);
+            holder.itemView.setAlpha(0.78f);
 
-        holder.cbItem.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            insumo.setMarcado(isChecked);
-            aplicarEstiloMarcado(holder, isChecked);
-            if (listener != null) {
-                listener.onItemCheckChanged();
-            }
-        });
+            aplicarEstiloMarcado(holder, true);
 
-        holder.itemView.setOnClickListener(v -> holder.cbItem.toggle());
+            holder.itemView.setOnClickListener(v ->
+                    Toast.makeText(v.getContext(), "Insumo já separado e baixado no estoque.", Toast.LENGTH_SHORT).show()
+            );
+        } else {
+            // Item pendente: permite marcar/desmarcar normalmente
+            holder.cbItem.setEnabled(true);
+            holder.itemView.setAlpha(1.0f);
+            holder.cbItem.setChecked(insumo.isMarcado());
+
+            aplicarEstiloMarcado(holder, insumo.isMarcado());
+
+            holder.cbItem.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                insumo.setMarcado(isChecked);
+                aplicarEstiloMarcado(holder, isChecked);
+                if (listener != null) {
+                    listener.onItemCheckChanged();
+                }
+            });
+
+            holder.itemView.setOnClickListener(v -> holder.cbItem.toggle());
+        }
     }
 
     private void aplicarEstiloMarcado(InsumoViewHolder holder, boolean isMarcado) {
@@ -106,13 +125,11 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         Bitmap bitmap = Bitmap.createBitmap(tamanho, tamanho, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
 
-        // 1. Desenha o quadrado laranja (#F7941D) com cantos arredondados
         Paint paintFundo = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintFundo.setColor(Color.parseColor("#F7941D"));
         paintFundo.setStyle(Paint.Style.FILL);
         canvas.drawRoundRect(0, 0, tamanho, tamanho, raio, raio, paintFundo);
 
-        // 2. Desenha o sinal de check (✓) branco no centro
         Paint paintCheck = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintCheck.setColor(Color.WHITE);
         paintCheck.setStyle(Paint.Style.STROKE);

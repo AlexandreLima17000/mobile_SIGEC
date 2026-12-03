@@ -25,6 +25,7 @@ import com.example.mobilesigec.CacheManager;
 import com.example.mobilesigec.R;
 import com.example.mobilesigec.adapter.InsumoAdapter;
 import com.example.mobilesigec.database.ConexaoMySQL;
+import com.example.mobilesigec.database.EstoqueFefoHelper;
 import com.example.mobilesigec.model.InsumoModelo;
 import com.example.mobilesigec.model.ReceitaModelo;
 import com.google.android.material.button.MaterialButton;
@@ -36,6 +37,8 @@ import org.json.JSONObject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -63,7 +66,7 @@ public class ChecklistInsumosFragment extends Fragment {
     private MaterialButton btnLimparInsumos;
     private MaterialButton btnConfirmarInsumos;
 
-    private int idFichaAtual = -1;
+    private ReceitaModelo receitaAtualSelecionada = null;
     private boolean carregandoDados = false;
 
     public ChecklistInsumosFragment() {}
@@ -115,26 +118,28 @@ public class ChecklistInsumosFragment extends Fragment {
         }
     }
 
+    private String gerarChaveCacheItens(ReceitaModelo receita) {
+        return CacheManager.CHAVE_CHECKLIST_INSUMOS + "_itens_ag_"
+                + receita.getIdAgendamento() + "_cf_" + receita.getIdCursoFicha();
+    }
+
     private void carregarReceitasNoSpinner(boolean forcarAtualizacao) {
         if (getContext() == null) {
             encerrarAnimacaoRefresh();
             return;
         }
         SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
-        int idUsuarioLogado = prefs.getInt("id_usuario", -1);
-        if (idUsuarioLogado == -1) {
-            idUsuarioLogado = prefs.getInt("ID_USUARIO", -1);
-        }
+        int idUsuarioLogado = prefs.getInt("id_usuario", prefs.getInt("ID_USUARIO", -1));
         int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
 
         String semanaAtual = new SimpleDateFormat("yyyy_'W'ww", Locale.getDefault()).format(new Date());
-        String chaveCacheReceitasSemana = CacheManager.CHAVE_CHECKLIST_INSUMOS + "_receitas_semana_"
+        String chaveCacheReceitasSemana = CacheManager.CHAVE_CHECKLIST_INSUMOS + "_receitas_semana_v2_"
                 + idUsuarioLogado + "_" + idTurmaSelecionada + "_" + semanaAtual;
 
         if (forcarAtualizacao) {
             CacheManager.invalidarChave(requireContext(), chaveCacheReceitasSemana);
-            if (idFichaAtual != -1) {
-                CacheManager.invalidarChave(requireContext(), CacheManager.CHAVE_CHECKLIST_INSUMOS + "_itens_" + idFichaAtual);
+            if (receitaAtualSelecionada != null) {
+                CacheManager.invalidarChave(requireContext(), gerarChaveCacheItens(receitaAtualSelecionada));
             }
         } else {
             String jsonReceitasCache = CacheManager.obterJson(requireContext(), chaveCacheReceitasSemana, CacheManager.TEMPO_EXPIRACAO_PADRAO);
@@ -165,11 +170,14 @@ public class ChecklistInsumosFragment extends Fragment {
                 if (con != null) {
                     conexaoOk = true;
                     StringBuilder sql = new StringBuilder();
-                    sql.append("SELECT DISTINCT f.id_ficha, f.nome_ficha, t.nome_turma, l.nome_laboratorio, a.data, ")
+                    sql.append("SELECT DISTINCT a.id_agendamento, f.id_ficha, f.nome_ficha, ")
+                            .append("t.id_turma, t.nome_turma, t.id_curso, cf.id_curso_ficha, ")
+                            .append("l.nome_laboratorio, a.data, ")
                             .append("CASE WHEN DATE(a.data) = CURDATE() THEN 'Hoje' ELSE DATE_FORMAT(a.data, '%d/%m') END AS etiqueta_data ")
                             .append("FROM agendamento a ")
                             .append("INNER JOIN ficha f ON f.id_ficha = a.id_ficha ")
                             .append("INNER JOIN turma t ON t.id_turma = a.id_turma ")
+                            .append("INNER JOIN curso_ficha cf ON cf.id_ficha = f.id_ficha AND cf.id_curso = t.id_curso ")
                             .append("INNER JOIN laboratorio l ON l.id_laboratorio = t.id_laboratorio ");
 
                     if (finalIdUsuario != -1) {
@@ -210,7 +218,11 @@ public class ChecklistInsumosFragment extends Fragment {
                                         rs.getInt("id_ficha"),
                                         nomeExibicao,
                                         nomeTurma,
-                                        nomeLab
+                                        nomeLab,
+                                        rs.getInt("id_agendamento"),
+                                        rs.getInt("id_turma"),
+                                        rs.getInt("id_curso"),
+                                        rs.getInt("id_curso_ficha")
                                 );
                                 listaReceitas.add(modelo);
                             }
@@ -255,6 +267,7 @@ public class ChecklistInsumosFragment extends Fragment {
                             tvTurmaSelecionada.setText("");
                             rvInsumos.setAdapter(null);
 
+                            receitaAtualSelecionada = null;
                             listaInsumosAtual.clear();
                             atualizarProgresso();
                             return;
@@ -276,9 +289,9 @@ public class ChecklistInsumosFragment extends Fragment {
 
         int posicaoInicial = 0;
 
-        if (idFichaAtual != -1) {
+        if (receitaAtualSelecionada != null) {
             for (int i = 0; i < listaReceitas.size(); i++) {
-                if (listaReceitas.get(i).getIdReceita() == idFichaAtual) {
+                if (listaReceitas.get(i).getIdAgendamento() == receitaAtualSelecionada.getIdAgendamento()) {
                     posicaoInicial = i;
                     break;
                 }
@@ -306,15 +319,16 @@ public class ChecklistInsumosFragment extends Fragment {
 
         ReceitaModelo inicial = listaReceitas.get(posicaoInicial);
         atualizarCabecalhoReceita(inicial);
-        carregarInsumosDaReceita(inicial.getIdReceita(), forcarAtualizacaoItens);
+        carregarInsumosDaReceita(inicial, forcarAtualizacaoItens);
 
         spinnerReceitas.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 ReceitaModelo receitaSelecionada = (ReceitaModelo) parent.getItemAtPosition(position);
-                if (receitaSelecionada.getIdReceita() != idFichaAtual) {
+                if (receitaAtualSelecionada == null ||
+                        receitaSelecionada.getIdAgendamento() != receitaAtualSelecionada.getIdAgendamento()) {
                     atualizarCabecalhoReceita(receitaSelecionada);
-                    carregarInsumosDaReceita(receitaSelecionada.getIdReceita(), forcarAtualizacaoItens);
+                    carregarInsumosDaReceita(receitaSelecionada, forcarAtualizacaoItens);
                 }
             }
 
@@ -335,13 +349,13 @@ public class ChecklistInsumosFragment extends Fragment {
         tvTurmaSelecionada.setText(receita.getNomeTurma() + " • " + receita.getNomeLaboratorio());
     }
 
-    private void carregarInsumosDaReceita(int idFicha, boolean forcarAtualizacao) {
-        if (getContext() == null) {
+    private void carregarInsumosDaReceita(ReceitaModelo receita, boolean forcarAtualizacao) {
+        if (getContext() == null || receita == null) {
             encerrarAnimacaoRefresh();
             return;
         }
 
-        this.idFichaAtual = idFicha;
+        this.receitaAtualSelecionada = receita;
         this.carregandoDados = true;
 
         listaInsumosAtual.clear();
@@ -349,7 +363,7 @@ public class ChecklistInsumosFragment extends Fragment {
             adapter.notifyDataSetChanged();
         }
 
-        final String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_INSUMOS + "_itens_" + idFicha;
+        final String chaveCacheItens = gerarChaveCacheItens(receita);
 
         if (!forcarAtualizacao) {
             String jsonItensCache = CacheManager.obterJson(requireContext(), chaveCacheItens, CacheManager.TEMPO_EXPIRACAO_PADRAO);
@@ -374,26 +388,46 @@ public class ChecklistInsumosFragment extends Fragment {
             List<InsumoModelo> carregados = new ArrayList<>();
             boolean conexaoOk = false;
 
+            DecimalFormat df = new DecimalFormat("0.###", new DecimalFormatSymbols(Locale.US));
+
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    String sql = "SELECT inf.id_insumo_ficha, p.nome_produto, inf.quantidade, " +
-                            "COALESCE(inf.unidade_medida, '') AS unidade_final " +
+                    // Traz os insumos da ficha E verifica se já existe SAIDA registrada no Web ou Mobile
+                    String sql = "SELECT inf.id_insumo_ficha, inf.id_produto, p.nome_produto, inf.quantidade, " +
+                            "COALESCE(inf.unidade_medida, '') AS unidade_final, " +
+                            "(SELECT COUNT(*) FROM movimentacao_estoque me " +
+                            " INNER JOIN insumo i ON me.id_insumo = i.id_insumo " +
+                            " WHERE i.id_produto = inf.id_produto " +
+                            "   AND me.id_curso = ? " +
+                            "   AND me.tipo = 'SAIDA') AS ja_separado " +
                             "FROM insumo_ficha inf " +
                             "INNER JOIN produto p ON inf.id_produto = p.id_produto " +
                             "WHERE inf.id_ficha = ? " +
                             "ORDER BY inf.id_insumo_ficha ASC";
 
                     try (PreparedStatement stmt = con.prepareStatement(sql)) {
-                        stmt.setInt(1, idFicha);
+                        stmt.setInt(1, receita.getIdCurso());
+                        stmt.setInt(2, receita.getIdReceita());
                         try (ResultSet rs = stmt.executeQuery()) {
                             while (rs.next()) {
                                 int idInsumoFicha = rs.getInt("id_insumo_ficha");
+                                int idProduto = rs.getInt("id_produto");
                                 String nomeProduto = rs.getString("nome_produto");
-                                String qtd = String.valueOf(rs.getInt("quantidade"));
+                                double qtdNum = rs.getDouble("quantidade");
+                                String qtdFormatada = df.format(qtdNum);
                                 String unidade = rs.getString("unidade_final");
+                                boolean jaSeparadoBanco = rs.getInt("ja_separado") > 0;
 
-                                carregados.add(new InsumoModelo(idInsumoFicha, nomeProduto, qtd, unidade));
+                                carregados.add(new InsumoModelo(
+                                        idInsumoFicha,
+                                        idProduto,
+                                        nomeProduto,
+                                        qtdFormatada,
+                                        qtdNum,
+                                        unidade,
+                                        jaSeparadoBanco
+                                ));
                             }
                         }
                     }
@@ -459,65 +493,93 @@ public class ChecklistInsumosFragment extends Fragment {
     }
 
     private void salvarEstadoChecklistNoCache() {
-        if (carregandoDados || idFichaAtual == -1 || listaInsumosAtual.isEmpty() || getContext() == null) return;
-        String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_INSUMOS + "_itens_" + idFichaAtual;
-        CacheManager.salvarJson(getContext(), chaveCacheItens, serializarInsumos(listaInsumosAtual));
+        if (carregandoDados || receitaAtualSelecionada == null || listaInsumosAtual.isEmpty() || getContext() == null) return;
+        CacheManager.salvarJson(getContext(), gerarChaveCacheItens(receitaAtualSelecionada), serializarInsumos(listaInsumosAtual));
     }
 
     private void limparChecklist() {
         if (listaInsumosAtual != null && adapter != null) {
+            boolean houveItemJaBaixado = false;
             for (InsumoModelo insumo : listaInsumosAtual) {
-                insumo.setMarcado(false);
+                // Mantém marcados os itens que já foram efetivamente baixados no estoque (Web/Mobile)
+                if (insumo.isJaConfirmadoBanco()) {
+                    insumo.setMarcado(true);
+                    houveItemJaBaixado = true;
+                } else {
+                    insumo.setMarcado(false);
+                }
             }
             adapter.notifyDataSetChanged();
             atualizarProgresso();
+
+            if (houveItemJaBaixado) {
+                Toast.makeText(getContext(), "Itens pendentes desmarcados. Itens já baixados no estoque foram mantidos.", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
     private void confirmarSeparacao() {
-        Object itemSelecionado = spinnerReceitas.getSelectedItem();
-
-        if (!(itemSelecionado instanceof ReceitaModelo)) {
-            Toast.makeText(
-                    getContext(),
-                    "Nenhuma receita disponível.",
-                    Toast.LENGTH_SHORT
-            ).show();
+        if (receitaAtualSelecionada == null || listaInsumosAtual.isEmpty()) {
+            Toast.makeText(getContext(), "Nenhuma receita disponível.", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        if (listaInsumosAtual.isEmpty()) {
-            Toast.makeText(
-                    getContext(),
-                    "Nenhuma receita disponível.",
-                    Toast.LENGTH_SHORT
-            ).show();
-            return;
-        }
+        List<InsumoModelo> novosItensParaBaixar = new ArrayList<>();
+        int totalJaConfirmados = 0;
 
-        int totalMarcados = 0;
         for (InsumoModelo insumo : listaInsumosAtual) {
-            if (insumo.isMarcado()) {
-                totalMarcados++;
+            if (insumo.isJaConfirmadoBanco()) {
+                totalJaConfirmados++;
+            } else if (insumo.isMarcado()) {
+                novosItensParaBaixar.add(insumo);
             }
         }
 
-        if (totalMarcados == 0) {
-            Toast.makeText(
-                    getContext(),
-                    "Marque pelo menos um insumo antes de confirmar a separação!",
-                    Toast.LENGTH_LONG
-            ).show();
+        if (novosItensParaBaixar.isEmpty()) {
+            if (totalJaConfirmados > 0) {
+                Toast.makeText(getContext(), "Todos os itens marcados já foram baixados no estoque!", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(getContext(), "Marque pelo menos um insumo antes de confirmar a separação!", Toast.LENGTH_LONG).show();
+            }
             return;
         }
 
-        salvarEstadoChecklistNoCache();
+        SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
+        int idUsuarioLogado = prefs.getInt("id_usuario", prefs.getInt("ID_USUARIO", 1));
 
-        Toast.makeText(
-                getContext(),
-                "Separação confirmada com sucesso (" + totalMarcados + " de " + listaInsumosAtual.size() + " itens)!",
-                Toast.LENGTH_LONG
-        ).show();
+        // Trava de concorrência contra cliques duplos
+        btnConfirmarInsumos.setEnabled(false);
+        if (progressLoading != null) progressLoading.setVisibility(View.VISIBLE);
+
+        final ReceitaModelo receitaAlvo = receitaAtualSelecionada;
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        executor.execute(() -> {
+            EstoqueFefoHelper.ResultadoBaixa resultado = EstoqueFefoHelper.confirmarSeparacaoEmLote(
+                    novosItensParaBaixar,
+                    receitaAlvo.getIdCurso(),
+                    receitaAlvo.getIdCursoFicha(),
+                    idUsuarioLogado
+            );
+
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> {
+                    if (progressLoading != null) progressLoading.setVisibility(View.GONE);
+                    btnConfirmarInsumos.setEnabled(true);
+
+                    if (resultado.sucesso) {
+                        for (InsumoModelo item : novosItensParaBaixar) {
+                            item.setJaConfirmadoBanco(true);
+                        }
+                        if (adapter != null) adapter.notifyDataSetChanged();
+                        atualizarProgresso();
+                        Toast.makeText(getContext(), resultado.mensagem, Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(getContext(), resultado.mensagem, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
     private String serializarReceitasSpinner(List<ReceitaModelo> lista) {
@@ -529,6 +591,10 @@ public class ChecklistInsumosFragment extends Fragment {
                 obj.put("nome_ficha", r.getNomeReceita());
                 obj.put("nome_turma", r.getNomeTurma());
                 obj.put("nome_laboratorio", r.getNomeLaboratorio());
+                obj.put("id_agendamento", r.getIdAgendamento());
+                obj.put("id_turma", r.getIdTurma());
+                obj.put("id_curso", r.getIdCurso());
+                obj.put("id_curso_ficha", r.getIdCursoFicha());
                 array.put(obj);
             } catch (Exception ignored) {}
         }
@@ -545,7 +611,11 @@ public class ChecklistInsumosFragment extends Fragment {
                         obj.getInt("id_ficha"),
                         obj.getString("nome_ficha"),
                         obj.getString("nome_turma"),
-                        obj.getString("nome_laboratorio")
+                        obj.getString("nome_laboratorio"),
+                        obj.optInt("id_agendamento", -1),
+                        obj.optInt("id_turma", -1),
+                        obj.optInt("id_curso", -1),
+                        obj.optInt("id_curso_ficha", -1)
                 ));
             }
         } catch (Exception ignored) {}
@@ -557,11 +627,14 @@ public class ChecklistInsumosFragment extends Fragment {
         for (InsumoModelo item : lista) {
             try {
                 JSONObject obj = new JSONObject();
-                obj.put("id_insumo", item.getIdInsumo());
+                obj.put("id_insumo_ficha", item.getIdInsumoFicha());
+                obj.put("id_produto", item.getIdProduto());
                 obj.put("nome_produto", item.getNomeInsumo() != null ? item.getNomeInsumo() : "");
                 obj.put("quantidade", item.getQuantidade() != null ? item.getQuantidade() : "0");
+                obj.put("quantidade_num", item.getQuantidadeNumerica());
                 obj.put("unidade", item.getUnidadeMedida() != null ? item.getUnidadeMedida() : "");
                 obj.put("marcado", item.isMarcado());
+                obj.put("ja_confirmado_banco", item.isJaConfirmadoBanco());
                 array.put(obj);
             } catch (Exception ignored) {}
         }
@@ -574,13 +647,19 @@ public class ChecklistInsumosFragment extends Fragment {
             JSONArray array = new JSONArray(json);
             for (int i = 0; i < array.length(); i++) {
                 JSONObject obj = array.getJSONObject(i);
+                boolean jaConfirmado = obj.optBoolean("ja_confirmado_banco", false);
                 InsumoModelo insumo = new InsumoModelo(
-                        obj.getInt("id_insumo"),
+                        obj.getInt("id_insumo_ficha"),
+                        obj.optInt("id_produto", -1),
                         obj.getString("nome_produto"),
                         obj.getString("quantidade"),
-                        obj.getString("unidade")
+                        obj.optDouble("quantidade_num", 0.0),
+                        obj.getString("unidade"),
+                        jaConfirmado
                 );
-                insumo.setMarcado(obj.optBoolean("marcado", false));
+                if (!jaConfirmado) {
+                    insumo.setMarcado(obj.optBoolean("marcado", false));
+                }
                 lista.add(insumo);
             }
         } catch (Exception ignored) {}
