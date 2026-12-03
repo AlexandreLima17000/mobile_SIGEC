@@ -389,26 +389,41 @@ public class ChecklistInsumosFragment extends Fragment {
             boolean conexaoOk = false;
 
             DecimalFormat df = new DecimalFormat("0.###", new DecimalFormatSymbols(Locale.US));
-
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    // Traz os insumos da ficha E verifica se já existe SAIDA registrada no Web ou Mobile
-                    String sql = "SELECT inf.id_insumo_ficha, inf.id_produto, p.nome_produto, inf.quantidade, " +
+
+                    java.util.Set<String> colsMov = EstoqueFefoHelper.obterColunasTabela(con, "movimentacao_estoque");
+                    String colMovTipo = EstoqueFefoHelper.escolherColuna(colsMov, "tipo", "tipo_movimentacao", "operacao", "movimento");
+                    String colMovData = EstoqueFefoHelper.escolherColuna(colsMov, "data_movimentacao", "data", "dt_movimentacao", "created_at");
+                    String colMovCursoFicha = EstoqueFefoHelper.escolherColuna(colsMov, "id_curso_ficha");
+                    String colMovCurso = EstoqueFefoHelper.escolherColuna(colsMov, "id_curso");
+
+                    StringBuilder subQueryJaSeparado = new StringBuilder(
+                            "SELECT COUNT(*) FROM movimentacao_estoque me WHERE me.id_produto = inf.id_produto"
+                    );
+                    if (colMovTipo != null) {
+                        subQueryJaSeparado.append(" AND me.").append(colMovTipo).append(" = 'SAIDA'");
+                    }
+                    if (colMovCursoFicha != null && receita.getIdCursoFicha() > 0) {
+                        subQueryJaSeparado.append(" AND me.").append(colMovCursoFicha).append(" = ").append(receita.getIdCursoFicha());
+                    } else if (colMovCurso != null && receita.getIdCurso() > 0) {
+                        subQueryJaSeparado.append(" AND me.").append(colMovCurso).append(" = ").append(receita.getIdCurso());
+                    } else if (colMovData != null) {
+                        subQueryJaSeparado.append(" AND DATE(me.").append(colMovData).append(") = (SELECT DATE(a.data) FROM agendamento a WHERE a.id_agendamento = ")
+                                .append(receita.getIdAgendamento()).append(")");
+                    }
+
+                    String sql = "SELECT inf.id_insumo_ficha, inf.id_produto, p.nome_produto, COALESCE(inf.quantidade, 0) AS quantidade, " +
                             "COALESCE(inf.unidade_medida, '') AS unidade_final, " +
-                            "(SELECT COUNT(*) FROM movimentacao_estoque me " +
-                            " INNER JOIN insumo i ON me.id_insumo = i.id_insumo " +
-                            " WHERE i.id_produto = inf.id_produto " +
-                            "   AND me.id_curso = ? " +
-                            "   AND me.tipo = 'SAIDA') AS ja_separado " +
+                            "(" + subQueryJaSeparado + ") AS ja_separado " +
                             "FROM insumo_ficha inf " +
                             "INNER JOIN produto p ON inf.id_produto = p.id_produto " +
                             "WHERE inf.id_ficha = ? " +
                             "ORDER BY inf.id_insumo_ficha ASC";
 
                     try (PreparedStatement stmt = con.prepareStatement(sql)) {
-                        stmt.setInt(1, receita.getIdCurso());
-                        stmt.setInt(2, receita.getIdReceita());
+                        stmt.setInt(1, receita.getIdReceita());
                         try (ResultSet rs = stmt.executeQuery()) {
                             while (rs.next()) {
                                 int idInsumoFicha = rs.getInt("id_insumo_ficha");
