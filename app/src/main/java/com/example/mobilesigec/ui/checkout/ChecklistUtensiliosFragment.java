@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -48,6 +49,8 @@ import java.util.concurrent.Executors;
 
 public class ChecklistUtensiliosFragment extends Fragment {
 
+    private static final String TAG = "SIGEC_UTENSILIOS";
+
     private SwipeRefreshLayout swipeRefreshUtensilios;
     private Spinner spinnerReceitas;
     private TextView tvReceitaSelecionada;
@@ -68,6 +71,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
     private ReceitaModelo receitaAtualSelecionada = null;
     private boolean carregandoDados = false;
+
+    private final ExecutorService dbExecutor = Executors.newSingleThreadExecutor();
 
     public ChecklistUtensiliosFragment() {}
 
@@ -95,6 +100,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
         rvUtensilios = view.findViewById(R.id.rv_utensilios);
         rvUtensilios.setLayoutManager(new LinearLayoutManager(getContext()));
+        rvUtensilios.setItemAnimator(null);
 
         progressBarUtensilios = view.findViewById(R.id.progress_bar_utensilios);
         progressBarUtensilios.setIndicatorColor(Color.parseColor("#F7941D"));
@@ -118,13 +124,16 @@ public class ChecklistUtensiliosFragment extends Fragment {
             swipeRefreshUtensilios.setOnRefreshListener(() -> carregarReceitasNoSpinner(true));
         }
 
-        carregarReceitasNoSpinner(false);
+        carregarReceitasNoSpinner(true);
     }
 
     @Override
     public void onResume() {
         super.onResume();
         aplicarEstiloTopBar(true);
+        if (receitaAtualSelecionada != null && !carregandoDados) {
+            carregarUtensiliosDaReceita(receitaAtualSelecionada, true);
+        }
     }
 
     @Override
@@ -176,7 +185,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
     }
 
     private String gerarChaveCacheItens(ReceitaModelo receita) {
-        return CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_ag_"
+        return CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_v2_ag_"
                 + receita.getIdAgendamento() + "_f_" + receita.getIdReceita();
     }
 
@@ -203,7 +212,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
         encerrarAnimacaoRefresh();
     }
 
-    private void carregarReceitasNoSpinner(boolean forcarAtualizacao) {
+    private void carregarReceitasNoSpinner(boolean sincronizarBanco) {
         if (getContext() == null) {
             encerrarAnimacaoRefresh();
             return;
@@ -214,43 +223,29 @@ public class ChecklistUtensiliosFragment extends Fragment {
         int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
 
         String semanaAtual = new SimpleDateFormat("yyyy_'W'ww", Locale.getDefault()).format(new Date());
-        String chaveCacheReceitas = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_receitas_semana_v2_"
+        final String chaveCacheReceitas = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_receitas_semana_v4_"
                 + idUsuarioLogado + "_" + idTurmaSelecionada + "_" + semanaAtual;
 
-        if (forcarAtualizacao) {
-            CacheManager.invalidarChave(requireContext(), chaveCacheReceitas);
-            if (receitaAtualSelecionada != null) {
-                CacheManager.invalidarChave(requireContext(), gerarChaveCacheItens(receitaAtualSelecionada));
+        String jsonReceitasCache = CacheManager.obterJson(requireContext(), chaveCacheReceitas, CacheManager.TEMPO_EXPIRACAO_PADRAO);
+        if (jsonReceitasCache != null) {
+            List<ReceitaModelo> receitasCache = desserializarReceitasSpinner(jsonReceitasCache);
+            if (!receitasCache.isEmpty()) {
+                configurarSpinnerReceitas(receitasCache, false);
             }
-        } else {
-            String jsonReceitasCache = CacheManager.obterJson(requireContext(), chaveCacheReceitas, CacheManager.TEMPO_EXPIRACAO_PADRAO);
-            if (jsonReceitasCache != null) {
-                List<ReceitaModelo> receitasCache = desserializarReceitasSpinner(jsonReceitasCache);
-                if (!receitasCache.isEmpty()) {
-                    configurarSpinnerReceitas(receitasCache, false);
-                    encerrarAnimacaoRefresh();
-                    return;
-                }
-            }
-        }
-
-        if (!forcarAtualizacao && progressLoading != null) {
+        } else if (progressLoading != null) {
             progressLoading.setVisibility(View.VISIBLE);
         }
-        spinnerReceitas.setEnabled(false);
 
         final int finalIdUsuario = idUsuarioLogado;
         final int finalIdTurma = idTurmaSelecionada;
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
+        dbExecutor.execute(() -> {
             List<ReceitaModelo> listaReceitas = new ArrayList<>();
             boolean conexaoOk = false;
 
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    // Mesmo padrão do Checklist de Insumos: vínculo direto por agendamento.id_turma
                     StringBuilder sql = new StringBuilder();
                     sql.append("SELECT DISTINCT a.id_agendamento, f.id_ficha, f.nome_ficha, ")
                             .append("t.id_turma, t.nome_turma, t.id_curso, l.nome_laboratorio, a.data, ")
@@ -309,7 +304,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
                     }
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.e(TAG, "Erro ao buscar receitas", e);
                 final String erroSql = e.getMessage();
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() ->
@@ -318,10 +313,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
                 }
             }
 
-            if (conexaoOk && !listaReceitas.isEmpty() && getContext() != null) {
-                CacheManager.salvarJson(getContext(), chaveCacheReceitas, serializarReceitasSpinner(listaReceitas));
-            }
-
+            final boolean finalConexaoOk = conexaoOk;
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
                     if (progressLoading != null) {
@@ -331,19 +323,22 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
                     if (getContext() == null) return;
 
-                    if (listaReceitas.isEmpty()) {
-                        mostrarNenhumaReceitaDisponivel();
-                        return;
+                    if (finalConexaoOk) {
+                        if (listaReceitas.isEmpty()) {
+                            CacheManager.invalidarChave(getContext(), chaveCacheReceitas);
+                            mostrarNenhumaReceitaDisponivel();
+                            return;
+                        }
+                        CacheManager.salvarJson(getContext(), chaveCacheReceitas, serializarReceitasSpinner(listaReceitas));
+                        spinnerReceitas.setEnabled(true);
+                        configurarSpinnerReceitas(listaReceitas, true);
                     }
-
-                    spinnerReceitas.setEnabled(true);
-                    configurarSpinnerReceitas(listaReceitas, forcarAtualizacao);
                 });
             }
         });
     }
 
-    private void configurarSpinnerReceitas(List<ReceitaModelo> listaReceitas, boolean forcarAtualizacaoItens) {
+    private void configurarSpinnerReceitas(List<ReceitaModelo> listaReceitas, boolean buscarDoBanco) {
         if (!isAdded() || getContext() == null) {
             encerrarAnimacaoRefresh();
             return;
@@ -380,7 +375,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
         ReceitaModelo inicial = listaReceitas.get(posicaoInicial);
         atualizarCabecalhoReceita(inicial);
-        carregarUtensiliosDaReceita(inicial, forcarAtualizacaoItens);
+        carregarUtensiliosDaReceita(inicial, buscarDoBanco);
 
         spinnerReceitas.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -389,7 +384,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
                 if (receitaAtualSelecionada == null ||
                         receitaSelecionada.getIdAgendamento() != receitaAtualSelecionada.getIdAgendamento()) {
                     atualizarCabecalhoReceita(receitaSelecionada);
-                    carregarUtensiliosDaReceita(receitaSelecionada, forcarAtualizacaoItens);
+                    carregarUtensiliosDaReceita(receitaSelecionada, true);
                 }
             }
 
@@ -410,7 +405,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
         tvTurmaSelecionada.setText(receita.getNomeTurma() + " • " + receita.getNomeLaboratorio());
     }
 
-    private void carregarUtensiliosDaReceita(ReceitaModelo receita, boolean forcarAtualizacao) {
+    private void carregarUtensiliosDaReceita(ReceitaModelo receita, boolean buscarDoBanco) {
         if (getContext() == null || receita == null) {
             encerrarAnimacaoRefresh();
             return;
@@ -419,33 +414,27 @@ public class ChecklistUtensiliosFragment extends Fragment {
         this.receitaAtualSelecionada = receita;
         this.carregandoDados = true;
 
-        listaUtensiliosAtual.clear();
-        if (adapter != null) {
-            adapter.notifyDataSetChanged();
-        }
-
         final String chaveCacheItens = gerarChaveCacheItens(receita);
 
-        if (!forcarAtualizacao) {
-            String jsonItensCache = CacheManager.obterJson(requireContext(), chaveCacheItens, CacheManager.TEMPO_EXPIRACAO_PADRAO);
-            if (jsonItensCache != null) {
-                List<UtensilioModelo> utensiliosCache = desserializarUtensilios(jsonItensCache);
-                if (!utensiliosCache.isEmpty()) {
-                    listaUtensiliosAtual.addAll(utensiliosCache);
-                    this.carregandoDados = false;
-                    exibirListaUtensilios();
-                    encerrarAnimacaoRefresh();
-                    return;
-                }
+        String jsonItensCache = CacheManager.obterJson(requireContext(), chaveCacheItens, CacheManager.TEMPO_EXPIRACAO_PADRAO);
+        if (jsonItensCache != null) {
+            List<UtensilioModelo> utensiliosCache = desserializarUtensilios(jsonItensCache);
+            if (!utensiliosCache.isEmpty()) {
+                listaUtensiliosAtual.clear();
+                listaUtensiliosAtual.addAll(utensiliosCache);
+                exibirListaUtensilios();
             }
-        }
-
-        if (!forcarAtualizacao && progressLoading != null) {
+        } else if (progressLoading != null) {
             progressLoading.setVisibility(View.VISIBLE);
         }
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
+        if (!buscarDoBanco) {
+            this.carregandoDados = false;
+            encerrarAnimacaoRefresh();
+            return;
+        }
+
+        dbExecutor.execute(() -> {
             List<UtensilioModelo> carregados = new ArrayList<>();
             boolean conexaoOk = false;
 
@@ -453,59 +442,30 @@ public class ChecklistUtensiliosFragment extends Fragment {
                 if (con != null) {
                     conexaoOk = true;
 
-                    Set<String> colsCu = EstoqueFefoHelper.obterColunasTabela(con, "checklist_utensilio");
                     Set<String> colsU = EstoqueFefoHelper.obterColunasTabela(con, "utensilio");
-
-                    String colQtdCu = EstoqueFefoHelper.escolherColuna(colsCu, "quantidade", "qtd", "quantidade_necessaria");
                     String colQtdU = EstoqueFefoHelper.escolherColuna(colsU, "quantidade", "qtd", "quantidade_total", "estoque");
-
-                    String colSaida = EstoqueFefoHelper.escolherColuna(colsCu, "data_hora_saida", "data_saida");
-                    String colEntrada = EstoqueFefoHelper.escolherColuna(colsCu, "data_hora_entrada", "data_entrada");
-                    String colEstadoCu = EstoqueFefoHelper.escolherColuna(colsCu, "estado_atual", "status");
                     String colEstadoU = EstoqueFefoHelper.escolherColuna(colsU, "estado_atual", "status", "situacao");
-                    String colSituacaoCu = EstoqueFefoHelper.escolherColuna(colsCu, "situacao");
 
-// Monta a expressão de quantidade apenas com colunas que realmente existem
-                    String exprQtd;
-                    if (colQtdCu != null && colQtdU != null) {
-                        exprQtd = "COALESCE(cu." + colQtdCu + ", u." + colQtdU + ", 1)";
-                    } else if (colQtdCu != null) {
-                        exprQtd = "COALESCE(cu." + colQtdCu + ", 1)";
-                    } else if (colQtdU != null) {
-                        exprQtd = "COALESCE(u." + colQtdU + ", 1)";
-                    } else {
-                        exprQtd = "1";
-                    }
+                    String exprQtd = (colQtdU != null) ? "COALESCE(u." + colQtdU + ", 1)" : "1";
+                    String exprEstado = (colEstadoU != null)
+                            ? "COALESCE(cu.estado_atual, u." + colEstadoU + ", 'PRONTO')"
+                            : "COALESCE(cu.estado_atual, 'PRONTO')";
 
-                    String exprEstado = (colEstadoCu != null)
-                            ? "COALESCE(cu." + colEstadoCu + ", " + (colEstadoU != null ? "u." + colEstadoU + ", " : "") + "'PRONTO')"
-                            : (colEstadoU != null ? "COALESCE(u." + colEstadoU + ", 'PRONTO')" : "'PRONTO'");
+                    // Usando as colunas reais confirmadas de checklist_utensilio:
+                    // id_checklist_utensilio, id_ficha, id_utensilio, data_hora_entrada, estado_anterior, estado_atual, observacao, data_hora_saida, situacao
+                    String sql = "SELECT u.id_utensilio, u.nome_utensilio, " +
+                            exprQtd + " AS quantidade, " +
+                            exprEstado + " AS estado_final, " +
+                            "CASE WHEN cu.data_hora_saida IS NOT NULL " +
+                            "     AND (cu.data_hora_entrada IS NULL OR cu.data_hora_entrada < cu.data_hora_saida) " +
+                            "     THEN 1 ELSE 0 END AS ja_retirado " +
+                            "FROM checklist_utensilio cu " +
+                            "INNER JOIN utensilio u ON cu.id_utensilio = u.id_utensilio " +
+                            "WHERE cu.id_ficha = ? " +
+                            "AND (cu.situacao = 'A' OR cu.situacao IS NULL OR cu.situacao = '') " +
+                            "ORDER BY u.nome_utensilio ASC";
 
-                    String exprRetirado;
-                    if (colSaida != null && colEntrada != null) {
-                        exprRetirado = "CASE WHEN cu." + colSaida + " IS NOT NULL AND DATE(cu." + colSaida + ") = CURDATE() " +
-                                "AND (cu." + colEntrada + " IS NULL OR cu." + colEntrada + " < cu." + colSaida + ") THEN 1 ELSE 0 END";
-                    } else if (colSaida != null) {
-                        exprRetirado = "CASE WHEN cu." + colSaida + " IS NOT NULL AND DATE(cu." + colSaida + ") = CURDATE() THEN 1 ELSE 0 END";
-                    } else {
-                        exprRetirado = "0";
-                    }
-
-                    StringBuilder sql = new StringBuilder();
-                    sql.append("SELECT u.id_utensilio, u.nome_utensilio, ")
-                            .append(exprQtd).append(" AS quantidade, ")
-                            .append(exprEstado).append(" AS estado_final, ")
-                            .append(exprRetirado).append(" AS ja_retirado ")
-                            .append("FROM checklist_utensilio cu ")
-                            .append("INNER JOIN utensilio u ON cu.id_utensilio = u.id_utensilio ")
-                            .append("WHERE cu.id_ficha = ? ");
-
-                    if (colSituacaoCu != null) {
-                        sql.append("AND (cu.").append(colSituacaoCu).append(" = 'A' OR cu.").append(colSituacaoCu).append(" IS NULL OR cu.").append(colSituacaoCu).append(" = '') ");
-                    }
-                    sql.append("ORDER BY u.nome_utensilio ASC");
-
-                    try (PreparedStatement stmt = con.prepareStatement(sql.toString())) {
+                    try (PreparedStatement stmt = con.prepareStatement(sql)) {
                         stmt.setInt(1, receita.getIdReceita());
                         try (ResultSet rs = stmt.executeQuery()) {
                             while (rs.next()) {
@@ -521,7 +481,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
                     }
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.e(TAG, "Erro ao carregar utensílios", e);
                 final String erroSql = e.getMessage();
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() ->
@@ -536,16 +496,17 @@ public class ChecklistUtensiliosFragment extends Fragment {
                     if (progressLoading != null) {
                         progressLoading.setVisibility(View.GONE);
                     }
-                    listaUtensiliosAtual.clear();
-                    listaUtensiliosAtual.addAll(carregados);
                     this.carregandoDados = false;
-
-                    if (finalConexaoOk && !carregados.isEmpty() && getContext() != null) {
-                        salvarEstadoChecklistNoCache();
-                    }
-
-                    exibirListaUtensilios();
                     encerrarAnimacaoRefresh();
+
+                    if (finalConexaoOk) {
+                        listaUtensiliosAtual.clear();
+                        listaUtensiliosAtual.addAll(carregados);
+                        if (!carregados.isEmpty() && getContext() != null) {
+                            salvarEstadoChecklistNoCache();
+                        }
+                        exibirListaUtensilios();
+                    }
                 });
             }
         });
@@ -553,8 +514,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
     private void exibirListaUtensilios() {
         if (!isAdded()) return;
-        adapter = new UtensilioAdapter(listaUtensiliosAtual, this::atualizarProgresso);
-        rvUtensilios.setAdapter(adapter);
+        if (adapter == null) {
+            adapter = new UtensilioAdapter(listaUtensiliosAtual, this::atualizarProgresso);
+            rvUtensilios.setAdapter(adapter);
+        } else {
+            adapter.notifyDataSetChanged();
+        }
         atualizarProgresso();
     }
 
@@ -606,11 +571,10 @@ public class ChecklistUtensiliosFragment extends Fragment {
         List<UtensilioModelo> utensiliosUtilizados = new ArrayList<>();
         for (UtensilioModelo utensilio : listaUtensiliosAtual) {
             if (utensilio.isMarcado()) {
-                // Valida se o utensílio está fisicamente disponível (não danificado/manutenção)
                 String estado = utensilio.getEstadoAtual();
                 if ("DANIFICADO".equalsIgnoreCase(estado) || "EM_MANUTENCAO".equalsIgnoreCase(estado)) {
                     Toast.makeText(getContext(),
-                            "O utensílio '" + utensilio.getNomeUtensilio() + "' está marcado como " + estado + " e não pode ser retirado.",
+                            "O utensílio '" + utensilio.getNomeUtensilio() + "' está como " + estado + " e não pode ser retirado.",
                             Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -619,53 +583,63 @@ public class ChecklistUtensiliosFragment extends Fragment {
         }
 
         if (utensiliosUtilizados.isEmpty()) {
-            Toast.makeText(getContext(), "Marque pelo menos um utensílio antes de confirmar a retirada!", Toast.LENGTH_LONG).show();
+            Toast.makeText(getContext(), "Marque pelo menos um utensílio antes de confirmar!", Toast.LENGTH_LONG).show();
             return;
         }
 
         btnConfirmarUtensilios.setEnabled(false);
-        if (progressLoading != null) progressLoading.setVisibility(View.VISIBLE);
+        btnDevolverUtensilios.setEnabled(false);
+        btnConfirmarUtensilios.setText("Salvando...");
 
         final ReceitaModelo receitaAlvo = receitaAtualSelecionada;
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
+        dbExecutor.execute(() -> {
             boolean sucesso = false;
-            String erroMsg = "Erro ao processar a retirada dos utensílios.";
+            String erroMsg = "Erro ao registrar retirada no banco.";
 
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
-                    Set<String> colsCu = EstoqueFefoHelper.obterColunasTabela(con, "checklist_utensilio");
-                    String colSaida = EstoqueFefoHelper.escolherColuna(colsCu, "data_hora_saida", "data_saida");
-                    String colObs = EstoqueFefoHelper.escolherColuna(colsCu, "observacao", "obs");
-                    String colEstado = EstoqueFefoHelper.escolherColuna(colsCu, "estado_atual", "status");
+                    con.setAutoCommit(false);
 
-                    List<String> sets = new ArrayList<>();
-                    if (colSaida != null) sets.add(colSaida + " = NOW()");
-                    if (colObs != null) sets.add(colObs + " = 'Retirado para aula'");
-                    if (colEstado != null) sets.add(colEstado + " = 'PRONTO'");
+                    // Colunas exatas: id_ficha, id_utensilio, data_hora_saida, data_hora_entrada, estado_anterior, estado_atual, observacao, situacao
+                    String sqlUpdate = "UPDATE checklist_utensilio " +
+                            "SET data_hora_saida = NOW(), " +
+                            "    data_hora_entrada = NULL, " +
+                            "    estado_anterior = COALESCE(estado_atual, 'PRONTO'), " +
+                            "    estado_atual = 'PRONTO', " +
+                            "    observacao = 'Retirado para aula (Mobile)', " +
+                            "    situacao = 'A' " +
+                            "WHERE id_ficha = ? AND id_utensilio = ?";
 
-                    if (sets.isEmpty()) {
-                        erroMsg = "Colunas de saída não encontradas em checklist_utensilio.";
-                    } else {
-                        con.setAutoCommit(false);
-                        String sqlUtensilio = "UPDATE checklist_utensilio SET " + String.join(", ", sets) +
-                                " WHERE id_ficha = ? AND id_utensilio = ?";
+                    String sqlInsert = "INSERT INTO checklist_utensilio " +
+                            "(id_ficha, id_utensilio, data_hora_saida, data_hora_entrada, estado_anterior, estado_atual, observacao, situacao) " +
+                            "VALUES (?, ?, NOW(), NULL, 'PRONTO', 'PRONTO', 'Retirado para aula (Mobile)', 'A')";
 
-                        try (PreparedStatement stmtUtensilio = con.prepareStatement(sqlUtensilio)) {
-                            for (UtensilioModelo utensilio : utensiliosUtilizados) {
-                                stmtUtensilio.setInt(1, receitaAlvo.getIdReceita());
-                                stmtUtensilio.setInt(2, utensilio.getIdUtensilio());
-                                stmtUtensilio.addBatch();
+                    try (PreparedStatement stmtUpdate = con.prepareStatement(sqlUpdate);
+                         PreparedStatement stmtInsert = con.prepareStatement(sqlInsert)) {
+
+                        for (UtensilioModelo utensilio : utensiliosUtilizados) {
+                            stmtUpdate.setInt(1, receitaAlvo.getIdReceita());
+                            stmtUpdate.setInt(2, utensilio.getIdUtensilio());
+                            int afetadas = stmtUpdate.executeUpdate();
+
+                            // Se não existia registro prévio na checklist_utensilio, insere agora (UPSERT)
+                            if (afetadas == 0) {
+                                stmtInsert.setInt(1, receitaAlvo.getIdReceita());
+                                stmtInsert.setInt(2, utensilio.getIdUtensilio());
+                                stmtInsert.executeUpdate();
                             }
-                            stmtUtensilio.executeBatch();
                         }
-                        con.commit();
-                        sucesso = true;
                     }
+
+                    con.commit();
+                    sucesso = true;
+                    Log.d(TAG, "Retirada gravada com sucesso no MySQL para ficha=" + receitaAlvo.getIdReceita());
+                } else {
+                    erroMsg = "Falha na conexão com o MySQL.";
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.e(TAG, "Erro SQL ao confirmar retirada", e);
                 erroMsg = "Erro SQL: " + e.getMessage();
             }
 
@@ -673,8 +647,9 @@ public class ChecklistUtensiliosFragment extends Fragment {
             final String finalErro = erroMsg;
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
-                    if (progressLoading != null) progressLoading.setVisibility(View.GONE);
                     btnConfirmarUtensilios.setEnabled(true);
+                    btnDevolverUtensilios.setEnabled(true);
+                    btnConfirmarUtensilios.setText("Confirmar\nUtensílios");
 
                     if (finalSucesso) {
                         for (UtensilioModelo u : utensiliosUtilizados) {
@@ -688,8 +663,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
                             CacheManager.invalidarChave(getContext(), gerarChaveCacheItens(receitaAlvo));
                         }
                         Toast.makeText(getContext(),
-                                "Retirada de utensílios registrada com sucesso (" + utensiliosUtilizados.size() + " itens)!",
-                                Toast.LENGTH_LONG).show();
+                                "Retirada gravada no banco (" + utensiliosUtilizados.size() + " itens)!",
+                                Toast.LENGTH_SHORT).show();
                     } else {
                         Toast.makeText(getContext(), finalErro, Toast.LENGTH_LONG).show();
                     }
@@ -748,58 +723,64 @@ public class ChecklistUtensiliosFragment extends Fragment {
         dialog.show();
     }
 
-    private void processarDevolucao(List<UtensilioModelo> utensilios, String estadoAtual, String observacao,
+    private void processarDevolucao(List<UtensilioModelo> utensilios, String novoEstado, String observacao,
                                     ReceitaModelo receitaAlvo, android.app.AlertDialog dialog) {
         btnDevolverUtensilios.setEnabled(false);
-        if (progressLoading != null) progressLoading.setVisibility(View.VISIBLE);
+        btnConfirmarUtensilios.setEnabled(false);
+        btnDevolverUtensilios.setText("Registrando devolução...");
         dialog.dismiss();
 
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
+        dbExecutor.execute(() -> {
             boolean sucesso = false;
             String erroMsg = "Erro ao processar devolução no banco.";
 
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
-                    Set<String> colsCu = EstoqueFefoHelper.obterColunasTabela(con, "checklist_utensilio");
                     Set<String> colsU = EstoqueFefoHelper.obterColunasTabela(con, "utensilio");
-
-                    String colEntrada = EstoqueFefoHelper.escolherColuna(colsCu, "data_hora_entrada", "data_entrada");
-                    String colEstadoCu = EstoqueFefoHelper.escolherColuna(colsCu, "estado_atual", "status");
-                    String colObsCu = EstoqueFefoHelper.escolherColuna(colsCu, "observacao", "obs");
-
                     String colEstadoU = EstoqueFefoHelper.escolherColuna(colsU, "estado_atual", "status");
 
                     con.setAutoCommit(false);
 
-                    // 1. Atualiza o checklist_utensilio
-                    List<String> setsCu = new ArrayList<>();
-                    if (colEntrada != null) setsCu.add(colEntrada + " = NOW()");
-                    if (colEstadoCu != null) setsCu.add(colEstadoCu + " = ?");
-                    if (colObsCu != null) setsCu.add(colObsCu + " = ?");
+                    // 1. Atualiza checklist_utensilio preservando estado_anterior
+                    String sqlUpdateCu = "UPDATE checklist_utensilio " +
+                            "SET data_hora_entrada = NOW(), " +
+                            "    estado_anterior = COALESCE(estado_atual, 'PRONTO'), " +
+                            "    estado_atual = ?, " +
+                            "    observacao = ?, " +
+                            "    situacao = 'A' " +
+                            "WHERE id_ficha = ? AND id_utensilio = ?";
 
-                    if (!setsCu.isEmpty()) {
-                        String sqlDevolucao = "UPDATE checklist_utensilio SET " + String.join(", ", setsCu) +
-                                " WHERE id_ficha = ? AND id_utensilio = ?";
-                        try (PreparedStatement stmtDevolucao = con.prepareStatement(sqlDevolucao)) {
-                            for (UtensilioModelo utensilio : utensilios) {
-                                int idx = 1;
-                                if (colEstadoCu != null) stmtDevolucao.setString(idx++, estadoAtual);
-                                if (colObsCu != null) stmtDevolucao.setString(idx++, observacao.isEmpty() ? "Devolvido OK" : observacao);
-                                stmtDevolucao.setInt(idx++, receitaAlvo.getIdReceita());
-                                stmtDevolucao.setInt(idx++, utensilio.getIdUtensilio());
-                                stmtDevolucao.addBatch();
+                    String sqlInsertCu = "INSERT INTO checklist_utensilio " +
+                            "(id_ficha, id_utensilio, data_hora_saida, data_hora_entrada, estado_anterior, estado_atual, observacao, situacao) " +
+                            "VALUES (?, ?, NOW(), NOW(), 'PRONTO', ?, ?, 'A')";
+
+                    String obsFinal = observacao.isEmpty() ? "Devolvido OK (Mobile)" : observacao;
+
+                    try (PreparedStatement stmtUpd = con.prepareStatement(sqlUpdateCu);
+                         PreparedStatement stmtIns = con.prepareStatement(sqlInsertCu)) {
+                        for (UtensilioModelo utensilio : utensilios) {
+                            stmtUpd.setString(1, novoEstado);
+                            stmtUpd.setString(2, obsFinal);
+                            stmtUpd.setInt(3, receitaAlvo.getIdReceita());
+                            stmtUpd.setInt(4, utensilio.getIdUtensilio());
+                            int afetadas = stmtUpd.executeUpdate();
+
+                            if (afetadas == 0) {
+                                stmtIns.setInt(1, receitaAlvo.getIdReceita());
+                                stmtIns.setInt(2, utensilio.getIdUtensilio());
+                                stmtIns.setString(3, novoEstado);
+                                stmtIns.setString(4, obsFinal);
+                                stmtIns.executeUpdate();
                             }
-                            stmtDevolucao.executeBatch();
                         }
                     }
 
-                    // 2. Sincroniza também o status físico na tabela mestre 'utensilio' (se danificado/manutenção)
+                    // 2. Sincroniza também o status físico na tabela mestre 'utensilio'
                     if (colEstadoU != null) {
                         String sqlUtensilioMestre = "UPDATE utensilio SET " + colEstadoU + " = ? WHERE id_utensilio = ?";
                         try (PreparedStatement stmtU = con.prepareStatement(sqlUtensilioMestre)) {
                             for (UtensilioModelo utensilio : utensilios) {
-                                stmtU.setString(1, estadoAtual);
+                                stmtU.setString(1, novoEstado);
                                 stmtU.setInt(2, utensilio.getIdUtensilio());
                                 stmtU.addBatch();
                             }
@@ -809,9 +790,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
                     con.commit();
                     sucesso = true;
+                    Log.d(TAG, "Devolução gravada com sucesso no MySQL: estado=" + novoEstado);
+                } else {
+                    erroMsg = "Falha na conexão com o MySQL.";
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.e(TAG, "Erro SQL na devolução", e);
                 erroMsg = "Erro SQL na devolução: " + e.getMessage();
             }
 
@@ -819,12 +803,13 @@ public class ChecklistUtensiliosFragment extends Fragment {
             final String finalErro = erroMsg;
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
-                    if (progressLoading != null) progressLoading.setVisibility(View.GONE);
                     btnDevolverUtensilios.setEnabled(true);
+                    btnConfirmarUtensilios.setEnabled(true);
+                    btnDevolverUtensilios.setText("Registrar Devolução");
 
                     if (finalSucesso) {
                         for (UtensilioModelo u : utensilios) {
-                            u.setEstadoAtual(estadoAtual);
+                            u.setEstadoAtual(novoEstado);
                             u.setJaRetirado(false);
                             u.setMarcado(false);
                         }
@@ -834,7 +819,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
                         if (getContext() != null) {
                             CacheManager.invalidarChave(getContext(), gerarChaveCacheItens(receitaAlvo));
                         }
-                        Toast.makeText(getContext(), "Devolução registrada com sucesso (" + estadoAtual + ")!", Toast.LENGTH_LONG).show();
+                        Toast.makeText(getContext(), "Devolução gravada no banco (" + novoEstado + ")!", Toast.LENGTH_SHORT).show();
                     } else {
                         Toast.makeText(getContext(), finalErro, Toast.LENGTH_LONG).show();
                     }

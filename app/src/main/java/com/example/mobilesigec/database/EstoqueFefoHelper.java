@@ -38,14 +38,13 @@ public class EstoqueFefoHelper {
 
     public static Set<String> obterColunasTabela(Connection con, String tabela) {
         Set<String> colunas = new HashSet<>();
-        try (PreparedStatement stmt = con.prepareStatement("SELECT * FROM " + tabela + " LIMIT 1");
+        try (PreparedStatement stmt = con.prepareStatement("SHOW COLUMNS FROM " + tabela);
              ResultSet rs = stmt.executeQuery()) {
-            ResultSetMetaData meta = rs.getMetaData();
-            for (int i = 1; i <= meta.getColumnCount(); i++) {
-                colunas.add(meta.getColumnName(i).toLowerCase());
+            while (rs.next()) {
+                colunas.add(rs.getString("Field").toLowerCase());
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            android.util.Log.e("SIGEC_SQL", "Erro ao ler colunas de " + tabela + ": " + e.getMessage());
         }
         return colunas;
     }

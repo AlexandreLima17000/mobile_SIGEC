@@ -29,8 +29,8 @@ import java.util.List;
 
 public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoViewHolder> {
 
-    private List<InsumoModelo> listaInsumos;
-    private OnItemCheckListener listener;
+    private final List<InsumoModelo> listaInsumos;
+    private final OnItemCheckListener listener;
 
     public interface OnItemCheckListener {
         void onItemCheckChanged();
@@ -55,7 +55,7 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         holder.tvItemNome.setText(insumo.getNomeInsumo());
         holder.tvItemQuantidade.setText(insumo.getQuantidade() + " " + insumo.getUnidadeMedida());
 
-        // Desativa o clique e foco direto no CheckBox para o card inteiro controlar o clique sem artefato azul
+        // Desativa clique/foco direto no CheckBox para o card inteiro controlar o toque sem artefato azul
         holder.cbItem.setClickable(false);
         holder.cbItem.setFocusable(false);
         holder.cbItem.setFocusableInTouchMode(false);
@@ -65,7 +65,6 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
             ((com.google.android.material.checkbox.MaterialCheckBox) holder.cbItem).setButtonIconDrawable(null);
         }
 
-        // Evita disparo indesejado ao reciclar a view
         holder.cbItem.setOnCheckedChangeListener(null);
 
         if (insumo.isJaConfirmadoBanco()) {
@@ -81,34 +80,22 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
                     Toast.makeText(v.getContext(), "Insumo já separado e baixado no estoque.", Toast.LENGTH_SHORT).show()
             );
         } else {
-            // Item pendente: permite marcar/desmarcar normalmente
+            // Item pendente: permite marcar/desmarcar normalmente com clique único no card
             holder.cbItem.setEnabled(true);
             holder.itemView.setAlpha(1.0f);
             holder.cbItem.setChecked(insumo.isMarcado());
 
             aplicarEstiloMarcado(holder, insumo.isMarcado());
-        // Aplica o visual idêntico ao sistema Web
-        aplicarEstiloMarcado(holder, insumo.isMarcado());
 
-        // Clique único e uniforme em qualquer ponto do card (inclusive em cima do quadradinho)
-        holder.itemView.setOnClickListener(v -> {
-            boolean novoEstado = !insumo.isMarcado();
-            insumo.setMarcado(novoEstado);
-            holder.cbItem.setChecked(novoEstado);
-            aplicarEstiloMarcado(holder, novoEstado);
-            if (listener != null) {
-                listener.onItemCheckChanged();
-            }
-        });
-            holder.cbItem.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                insumo.setMarcado(isChecked);
-                aplicarEstiloMarcado(holder, isChecked);
+            holder.itemView.setOnClickListener(v -> {
+                boolean novoEstado = !insumo.isMarcado();
+                insumo.setMarcado(novoEstado);
+                holder.cbItem.setChecked(novoEstado);
+                aplicarEstiloMarcado(holder, novoEstado);
                 if (listener != null) {
                     listener.onItemCheckChanged();
                 }
             });
-
-            holder.itemView.setOnClickListener(v -> holder.cbItem.toggle());
         }
     }
 
@@ -120,7 +107,6 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         CompoundButtonCompat.setButtonTintMode(holder.cbItem, PorterDuff.Mode.DST);
 
         if (isMarcado) {
-            // Fundo BRANCO com borda LARANJA arredondada (igual ao Web)
             GradientDrawable fundoBrancoBordaLaranja = new GradientDrawable();
             fundoBrancoBordaLaranja.setShape(GradientDrawable.RECTANGLE);
             fundoBrancoBordaLaranja.setColor(Color.WHITE);
@@ -148,13 +134,11 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         Bitmap bitmap = Bitmap.createBitmap(tamanho, tamanho, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
 
-        // 1. Desenha o quadrado laranja (#F7941D) com cantos arredondados
         Paint paintFundo = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintFundo.setColor(Color.parseColor("#F7941D"));
         paintFundo.setStyle(Paint.Style.FILL);
         canvas.drawRoundRect(0, 0, tamanho, tamanho, raio, raio, paintFundo);
 
-        // 2. Desenha o sinal de check (✓) branco no centro
         Paint paintCheck = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintCheck.setColor(Color.WHITE);
         paintCheck.setStyle(Paint.Style.STROKE);
