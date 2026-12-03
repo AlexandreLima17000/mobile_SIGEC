@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.Window;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -110,6 +111,58 @@ public class ChecklistInsumosFragment extends Fragment {
         }
 
         carregarReceitasNoSpinner(false);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        aplicarEstiloTopBar(true);
+    }
+
+    @Override
+    public void onPause() {
+        aplicarEstiloTopBar(false);
+        super.onPause();
+    }
+
+    private void aplicarEstiloTopBar(boolean ativarAzul) {
+        if (!(getActivity() instanceof androidx.appcompat.app.AppCompatActivity)) return;
+        androidx.appcompat.app.AppCompatActivity activity = (androidx.appcompat.app.AppCompatActivity) getActivity();
+
+        int corAzul = androidx.core.content.ContextCompat.getColor(activity, R.color.primary); // #002747
+        int corBranca = androidx.core.content.ContextCompat.getColor(activity, R.color.white);
+
+        androidx.appcompat.app.ActionBar actionBar = activity.getSupportActionBar();
+        if (actionBar != null) {
+            actionBar.setElevation(0f);
+            if (ativarAzul) {
+                actionBar.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(corAzul));
+            } else {
+                actionBar.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(corBranca));
+            }
+        }
+
+        int toolbarId = activity.getResources().getIdentifier("toolbar", "id", activity.getPackageName());
+        if (toolbarId != 0) {
+            View viewToolbar = activity.findViewById(toolbarId);
+            if (viewToolbar instanceof androidx.appcompat.widget.Toolbar) {
+                androidx.appcompat.widget.Toolbar toolbar = (androidx.appcompat.widget.Toolbar) viewToolbar;
+                toolbar.setBackgroundColor(ativarAzul ? corAzul : corBranca);
+                toolbar.setTitleTextColor(ativarAzul ? corBranca : corAzul);
+                android.graphics.drawable.Drawable navIcon = toolbar.getNavigationIcon();
+                if (navIcon != null) {
+                    navIcon.setColorFilter(ativarAzul ? corBranca : corAzul, android.graphics.PorterDuff.Mode.SRC_ATOP);
+                }
+                android.graphics.drawable.Drawable overflowIcon = toolbar.getOverflowIcon();
+                if (overflowIcon != null) {
+                    overflowIcon.setColorFilter(ativarAzul ? corBranca : corAzul, android.graphics.PorterDuff.Mode.SRC_ATOP);
+                }
+            }
+        }
+
+        if (activity.getWindow() != null) {
+            activity.getWindow().setStatusBarColor(ativarAzul ? corAzul : corBranca);
+        }
     }
 
     private void encerrarAnimacaoRefresh() {
