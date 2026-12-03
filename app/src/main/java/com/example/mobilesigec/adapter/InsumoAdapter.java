@@ -54,20 +54,33 @@ public class InsumoAdapter extends RecyclerView.Adapter<InsumoAdapter.InsumoView
         holder.tvItemNome.setText(insumo.getNomeInsumo());
         holder.tvItemQuantidade.setText(insumo.getQuantidade() + " " + insumo.getUnidadeMedida());
 
+        // Desativa o clique e foco direto no CheckBox para o card inteiro controlar o clique sem artefato azul
+        holder.cbItem.setClickable(false);
+        holder.cbItem.setFocusable(false);
+        holder.cbItem.setFocusableInTouchMode(false);
+        holder.cbItem.setBackground(null);
+
+        if (holder.cbItem instanceof com.google.android.material.checkbox.MaterialCheckBox) {
+            ((com.google.android.material.checkbox.MaterialCheckBox) holder.cbItem).setButtonIconDrawable(null);
+        }
+
+        // Evita disparo indesejado ao reciclar a view
         holder.cbItem.setOnCheckedChangeListener(null);
         holder.cbItem.setChecked(insumo.isMarcado());
 
+        // Aplica o visual idêntico ao sistema Web
         aplicarEstiloMarcado(holder, insumo.isMarcado());
 
-        holder.cbItem.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            insumo.setMarcado(isChecked);
-            aplicarEstiloMarcado(holder, isChecked);
+        // Clique único e uniforme em qualquer ponto do card (inclusive em cima do quadradinho)
+        holder.itemView.setOnClickListener(v -> {
+            boolean novoEstado = !insumo.isMarcado();
+            insumo.setMarcado(novoEstado);
+            holder.cbItem.setChecked(novoEstado);
+            aplicarEstiloMarcado(holder, novoEstado);
             if (listener != null) {
                 listener.onItemCheckChanged();
             }
         });
-
-        holder.itemView.setOnClickListener(v -> holder.cbItem.toggle());
     }
 
     private void aplicarEstiloMarcado(InsumoViewHolder holder, boolean isMarcado) {
