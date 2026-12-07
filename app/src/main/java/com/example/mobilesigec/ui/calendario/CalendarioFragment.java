@@ -238,7 +238,7 @@ public class CalendarioFragment extends Fragment {
         if (busca.isEmpty()) return true;
         if (alvo.contains(busca)) return true;
 
-        int limiteErros = (busca.length() <= 2) ? 1 : (busca.length() <= 5 ? 2 : 3);
+        int limiteErros = (busca.length() <= 3) ? 0 : (busca.length() <= 5 ? 1 : 2);
 
         String[] palavrasAlvo = alvo.split("\\s+");
         for (String palavra : palavrasAlvo) {
@@ -696,10 +696,12 @@ public class CalendarioFragment extends Fragment {
             String jsonSugestoesCache = CacheManager.obterJson(context, chaveCacheSugestoes, CacheManager.TEMPO_EXPIRACAO_PADRAO);
             if (jsonSugestoesCache != null) {
                 List<String> sugestoesCache = desserializarStrings(jsonSugestoesCache);
-                if (isAdded() && getContext() != null && etPesquisa != null) {
-                    etPesquisa.setAdapter(new SugestoesFuzzyAdapter(requireContext(), sugestoesCache));
+                if (!sugestoesCache.isEmpty()) {
+                    if (isAdded() && getContext() != null && etPesquisa != null) {
+                        etPesquisa.setAdapter(new SugestoesFuzzyAdapter(requireContext(), sugestoesCache));
+                    }
+                    return;
                 }
-                return;
             }
         }
 
@@ -712,17 +714,26 @@ public class CalendarioFragment extends Fragment {
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    String sql = "SELECT DISTINCT f.nome_ficha " +
-                            "FROM ficha f " +
-                            "LEFT JOIN agendamento a ON a.id_ficha = f.id_ficha " +
-                            "WHERE (f.situacao = 'A' OR f.situacao = '1' OR f.situacao IS NULL) " +
-                            "AND (a.id_turma = ? OR f.id_turma = ? OR ? = -1) " +
-                            "ORDER BY f.nome_ficha";
+                    String sql;
+                    if (idTurmaSelecionada != -1) {
+                        sql = "SELECT DISTINCT f.nome_ficha " +
+                                "FROM curso_ficha cf " +
+                                "INNER JOIN ficha f ON f.id_ficha = cf.id_ficha " +
+                                "INNER JOIN turma t ON t.id_curso = cf.id_curso " +
+                                "WHERE t.id_turma = ? " +
+                                "AND f.situacao = 'A' " +
+                                "ORDER BY f.nome_ficha ASC";
+                    } else {
+                        sql = "SELECT DISTINCT f.nome_ficha " +
+                                "FROM ficha f " +
+                                "WHERE f.situacao = 'A' " +
+                                "ORDER BY f.nome_ficha ASC";
+                    }
 
                     try (PreparedStatement stmt = con.prepareStatement(sql)) {
-                        stmt.setInt(1, idTurmaSelecionada);
-                        stmt.setInt(2, idTurmaSelecionada);
-                        stmt.setInt(3, idTurmaSelecionada);
+                        if (idTurmaSelecionada != -1) {
+                            stmt.setInt(1, idTurmaSelecionada);
+                        }
                         try (ResultSet rs = stmt.executeQuery()) {
                             while (rs.next()) {
                                 String nome = rs.getString("nome_ficha");
@@ -747,7 +758,7 @@ public class CalendarioFragment extends Fragment {
                 Log.e(TAG, "Erro ao carregar sugestões de pesquisa", e);
             }
 
-            if (conexaoOk && getContext() != null) {
+            if (conexaoOk && !sugestoes.isEmpty() && getContext() != null) {
                 CacheManager.salvarJson(getContext(), chaveCacheSugestoes, serializarStrings(sugestoes));
             }
 
@@ -755,6 +766,10 @@ public class CalendarioFragment extends Fragment {
                 if (isAdded() && getContext() != null && etPesquisa != null) {
                     SugestoesFuzzyAdapter adapter = new SugestoesFuzzyAdapter(requireContext(), sugestoes);
                     etPesquisa.setAdapter(adapter);
+                    if (etPesquisa.hasFocus() && etPesquisa.getText() != null && etPesquisa.getText().length() > 0) {
+                        adapter.getFilter().filter(etPesquisa.getText());
+                        etPesquisa.showDropDown();
+                    }
                 }
             });
         });
