@@ -257,10 +257,8 @@ public class CalendarioFragment extends Fragment {
         List<AulaAgenda> filtradas = new ArrayList<>();
         for (AulaAgenda aula : aulas) {
             boolean matchTitulo = (aula.getTitulo() != null && ehSimilar(termoFiltro, aula.getTitulo()));
-            boolean matchDesc = (aula.getDescricao() != null && ehSimilar(termoFiltro, aula.getDescricao()));
-            boolean matchTurma = (aula.getTurma() != null && ehSimilar(termoFiltro, aula.getTurma()));
 
-            if (matchTitulo || matchDesc || matchTurma) {
+            if (matchTitulo) {
                 filtradas.add(aula);
             }
         }
@@ -785,7 +783,7 @@ public class CalendarioFragment extends Fragment {
                         List<String> filtradas = new ArrayList<>();
 
                         for (String sugestao : todasSugestoes) {
-                            if (sugestao.toLowerCase().contains(termo)) {
+                            if (removerAcentos(sugestao).contains(removerAcentos(termo))) {
                                 filtradas.add(sugestao);
                             }
                         }
