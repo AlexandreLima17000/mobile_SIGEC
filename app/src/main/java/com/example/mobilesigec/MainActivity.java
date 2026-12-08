@@ -9,6 +9,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AlertDialog;
 import androidx.navigation.NavController;
 import androidx.navigation.NavOptions;
 import androidx.navigation.Navigation;
@@ -144,17 +145,24 @@ public class MainActivity extends AppCompatActivity {
                 || super.onSupportNavigateUp();
     }
 
-    private void efetuarLogout() {
-        CacheManager.limparTodoCache(this);
+    public void efetuarLogout() {
+        new AlertDialog.Builder(this)
+                .setTitle("Sair do sistema")
+                .setMessage("Deseja mesmo encerrar a sessão?")
+                .setPositiveButton("Sim", (dialog, which) -> {
+                    CacheManager.limparTodoCache(this);
 
-        SharedPreferences prefs = getSharedPreferences("SessaoApp", MODE_PRIVATE);
-        prefs.edit().clear().apply();
+                    SharedPreferences prefs = getSharedPreferences("SessaoApp", MODE_PRIVATE);
+                    prefs.edit().clear().apply();
 
-        Toast.makeText(this, "Sessão encerrada", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Sessão encerrada", Toast.LENGTH_SHORT).show();
 
-        Intent intent = new Intent(this, LoginActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
-        finish();
+                    Intent intent = new Intent(this, LoginActivity.class);
+                    intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(intent);
+                    finish();
+                })
+                .setNegativeButton("Não", (dialog, which) -> dialog.dismiss())
+                .show();
     }
 }
