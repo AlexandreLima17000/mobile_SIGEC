@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -59,7 +60,8 @@ public class ChecklistInsumosFragment extends Fragment {
     private TextView tvProgressoTexto;
     private TextView tvProgressoPorcentagem;
     private ProgressBar progressLoading;
-
+    private CheckBox cbMarcarTudoInsumos;
+    private boolean ignorarEventoMarcarTudo = false;
     private MaterialButton btnLimparInsumos;
     private MaterialButton btnConfirmarInsumos;
 
@@ -91,6 +93,12 @@ public class ChecklistInsumosFragment extends Fragment {
         tvProgressoTexto = view.findViewById(R.id.tv_progresso_texto_insumos);
         tvProgressoPorcentagem = view.findViewById(R.id.tv_progresso_porcentagem_insumos);
         progressLoading = view.findViewById(R.id.progress_loading);
+
+        cbMarcarTudoInsumos = view.findViewById(R.id.cb_marcar_tudo_insumos);
+        cbMarcarTudoInsumos.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (ignorarEventoMarcarTudo) return;
+            marcarOuDesmarcarTodos(isChecked);
+        });
 
         btnLimparInsumos = view.findViewById(R.id.btn_limpar_insumos);
         btnConfirmarInsumos = view.findViewById(R.id.btn_confirmar_insumos);
@@ -441,6 +449,12 @@ public class ChecklistInsumosFragment extends Fragment {
             progressBarInsumos.setProgress(0);
             tvProgressoTexto.setText("0 de 0 itens marcados");
             tvProgressoPorcentagem.setText("0%");
+            if (cbMarcarTudoInsumos != null) {
+                ignorarEventoMarcarTudo = true;
+                cbMarcarTudoInsumos.setChecked(false);
+                cbMarcarTudoInsumos.setEnabled(false);
+                ignorarEventoMarcarTudo = false;
+            }
             return;
         }
 
@@ -455,6 +469,13 @@ public class ChecklistInsumosFragment extends Fragment {
         tvProgressoTexto.setText(itensMarcados + " de " + totalItens + " itens marcados");
         tvProgressoPorcentagem.setText(porcentagem + "%");
 
+        if (cbMarcarTudoInsumos != null) {
+            ignorarEventoMarcarTudo = true;
+            cbMarcarTudoInsumos.setEnabled(true);
+            cbMarcarTudoInsumos.setChecked(itensMarcados == totalItens);
+            ignorarEventoMarcarTudo = false;
+        }
+
         salvarEstadoChecklistNoCache();
     }
 
@@ -462,6 +483,17 @@ public class ChecklistInsumosFragment extends Fragment {
         if (carregandoDados || idFichaAtual == -1 || listaInsumosAtual.isEmpty() || getContext() == null) return;
         String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_INSUMOS + "_itens_" + idFichaAtual;
         CacheManager.salvarJson(getContext(), chaveCacheItens, serializarInsumos(listaInsumosAtual));
+    }
+
+    private void marcarOuDesmarcarTodos(boolean marcar) {
+        if (listaInsumosAtual == null || listaInsumosAtual.isEmpty() || adapter == null) {
+            return;
+        }
+        for (InsumoModelo insumo : listaInsumosAtual) {
+            insumo.setMarcado(marcar);
+        }
+        adapter.notifyDataSetChanged();
+        atualizarProgresso();
     }
 
     private void limparChecklist() {

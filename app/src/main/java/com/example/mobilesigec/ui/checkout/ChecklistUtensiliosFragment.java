@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -59,6 +60,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
     private TextView tvProgressoTexto;
     private TextView tvProgressoPorcentagem;
     private ProgressBar progressLoading;
+    private CheckBox cbMarcarTudoUtensilios;
+    private boolean ignorarEventoMarcarTudo = false;
 
     private MaterialButton btnLimparUtensilios;
     private MaterialButton btnConfirmarUtensilios;
@@ -91,6 +94,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
         tvProgressoTexto = view.findViewById(R.id.tv_progresso_texto_utensilios);
         tvProgressoPorcentagem = view.findViewById(R.id.tv_progresso_porcentagem_utensilios);
         progressLoading = view.findViewById(R.id.progress_loading_utensilios);
+
+        cbMarcarTudoUtensilios = view.findViewById(R.id.cb_marcar_tudo_utensilios);
+        cbMarcarTudoUtensilios.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (ignorarEventoMarcarTudo) return;
+            marcarOuDesmarcarTodos(isChecked);
+        });
 
         btnLimparUtensilios = view.findViewById(R.id.btn_limpar_utensilios);
         btnConfirmarUtensilios = view.findViewById(R.id.btn_confirmar_utensilios);
@@ -446,6 +455,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
             progressBarUtensilios.setProgress(0);
             tvProgressoTexto.setText("0 de 0 itens marcados");
             tvProgressoPorcentagem.setText("0%");
+            if (cbMarcarTudoUtensilios != null) {
+                ignorarEventoMarcarTudo = true;
+                cbMarcarTudoUtensilios.setChecked(false);
+                cbMarcarTudoUtensilios.setEnabled(false);
+                ignorarEventoMarcarTudo = false;
+            }
             return;
         }
 
@@ -462,6 +477,13 @@ public class ChecklistUtensiliosFragment extends Fragment {
         tvProgressoTexto.setText(itensMarcados + " de " + totalItens + " itens marcados");
         tvProgressoPorcentagem.setText(porcentagem + "%");
 
+        if (cbMarcarTudoUtensilios != null) {
+            ignorarEventoMarcarTudo = true;
+            cbMarcarTudoUtensilios.setEnabled(true);
+            cbMarcarTudoUtensilios.setChecked(itensMarcados == totalItens);
+            ignorarEventoMarcarTudo = false;
+        }
+
         salvarEstadoChecklistNoCache();
     }
 
@@ -469,6 +491,17 @@ public class ChecklistUtensiliosFragment extends Fragment {
         if (carregandoDados || idFichaAtual == -1 || listaUtensiliosAtual.isEmpty() || getContext() == null) return;
         String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual;
         CacheManager.salvarJson(getContext(), chaveCacheItens, serializarUtensilios(listaUtensiliosAtual));
+    }
+
+    private void marcarOuDesmarcarTodos(boolean marcar) {
+        if (listaUtensiliosAtual == null || listaUtensiliosAtual.isEmpty() || adapter == null) {
+            return;
+        }
+        for (UtensilioModelo utensilio : listaUtensiliosAtual) {
+            utensilio.setMarcado(marcar);
+        }
+        adapter.notifyDataSetChanged();
+        atualizarProgresso();
     }
 
     private void limparChecklist() {
