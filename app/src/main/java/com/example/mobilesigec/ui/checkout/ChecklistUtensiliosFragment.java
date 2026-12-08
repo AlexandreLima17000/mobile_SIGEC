@@ -9,7 +9,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.CheckBox;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -60,8 +59,9 @@ public class ChecklistUtensiliosFragment extends Fragment {
     private TextView tvProgressoTexto;
     private TextView tvProgressoPorcentagem;
     private ProgressBar progressLoading;
-    private CheckBox cbMarcarTudoUtensilios;
-    private boolean ignorarEventoMarcarTudo = false;
+
+    private MaterialButton btnMarcarTudoUtensilios;
+    private boolean todosMarcados = false;
 
     private MaterialButton btnLimparUtensilios;
     private MaterialButton btnConfirmarUtensilios;
@@ -95,11 +95,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
         tvProgressoPorcentagem = view.findViewById(R.id.tv_progresso_porcentagem_utensilios);
         progressLoading = view.findViewById(R.id.progress_loading_utensilios);
 
-        cbMarcarTudoUtensilios = view.findViewById(R.id.cb_marcar_tudo_utensilios);
-        cbMarcarTudoUtensilios.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (ignorarEventoMarcarTudo) return;
-            marcarOuDesmarcarTodos(isChecked);
-        });
+        btnMarcarTudoUtensilios = view.findViewById(R.id.btn_marcar_tudo_utensilios);
+        btnMarcarTudoUtensilios.setOnClickListener(v -> marcarOuDesmarcarTodos(!todosMarcados));
 
         btnLimparUtensilios = view.findViewById(R.id.btn_limpar_utensilios);
         btnConfirmarUtensilios = view.findViewById(R.id.btn_confirmar_utensilios);
@@ -454,12 +451,11 @@ public class ChecklistUtensiliosFragment extends Fragment {
         if (listaUtensiliosAtual == null || listaUtensiliosAtual.isEmpty()) {
             progressBarUtensilios.setProgress(0);
             tvProgressoTexto.setText("0 de 0 itens marcados");
-            tvProgressoPorcentagem.setText("0%");
-            if (cbMarcarTudoUtensilios != null) {
-                ignorarEventoMarcarTudo = true;
-                cbMarcarTudoUtensilios.setChecked(false);
-                cbMarcarTudoUtensilios.setEnabled(false);
-                ignorarEventoMarcarTudo = false;
+            tvProgressoPorcentagem.setText("(0%)");
+            todosMarcados = false;
+            if (btnMarcarTudoUtensilios != null) {
+                btnMarcarTudoUtensilios.setEnabled(false);
+                btnMarcarTudoUtensilios.setText("Marcar tudo");
             }
             return;
         }
@@ -475,13 +471,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
         progressBarUtensilios.setProgress(porcentagem);
         tvProgressoTexto.setText(itensMarcados + " de " + totalItens + " itens marcados");
-        tvProgressoPorcentagem.setText(porcentagem + "%");
+        tvProgressoPorcentagem.setText("(" + porcentagem + "%)");
 
-        if (cbMarcarTudoUtensilios != null) {
-            ignorarEventoMarcarTudo = true;
-            cbMarcarTudoUtensilios.setEnabled(true);
-            cbMarcarTudoUtensilios.setChecked(itensMarcados == totalItens);
-            ignorarEventoMarcarTudo = false;
+        todosMarcados = (itensMarcados == totalItens);
+        if (btnMarcarTudoUtensilios != null) {
+            btnMarcarTudoUtensilios.setEnabled(true);
+            btnMarcarTudoUtensilios.setText(todosMarcados ? "Desmarcar tudo" : "Marcar tudo");
         }
 
         salvarEstadoChecklistNoCache();
