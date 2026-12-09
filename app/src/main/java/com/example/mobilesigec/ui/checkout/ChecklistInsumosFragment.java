@@ -96,7 +96,9 @@ public class ChecklistInsumosFragment extends Fragment {
         progressLoading = view.findViewById(R.id.progress_loading);
 
         btnMarcarTudoInsumos = view.findViewById(R.id.btn_marcar_tudo_insumos);
-        btnMarcarTudoInsumos.setOnClickListener(v -> marcarOuDesmarcarTodos(!todosMarcados));
+        if (btnMarcarTudoInsumos != null) {
+            btnMarcarTudoInsumos.setOnClickListener(v -> marcarOuDesmarcarTodos(!todosMarcados));
+        }
 
         btnLimparInsumos = view.findViewById(R.id.btn_limpar_insumos);
         btnConfirmarInsumos = view.findViewById(R.id.btn_confirmar_insumos);

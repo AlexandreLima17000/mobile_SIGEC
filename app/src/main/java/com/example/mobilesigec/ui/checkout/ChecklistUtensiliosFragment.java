@@ -96,7 +96,9 @@ public class ChecklistUtensiliosFragment extends Fragment {
         progressLoading = view.findViewById(R.id.progress_loading_utensilios);
 
         btnMarcarTudoUtensilios = view.findViewById(R.id.btn_marcar_tudo_utensilios);
-        btnMarcarTudoUtensilios.setOnClickListener(v -> marcarOuDesmarcarTodos(!todosMarcados));
+        if (btnMarcarTudoUtensilios != null) {
+            btnMarcarTudoUtensilios.setOnClickListener(v -> marcarOuDesmarcarTodos(!todosMarcados));
+        }
 
         btnLimparUtensilios = view.findViewById(R.id.btn_limpar_utensilios);
         btnConfirmarUtensilios = view.findViewById(R.id.btn_confirmar_utensilios);
