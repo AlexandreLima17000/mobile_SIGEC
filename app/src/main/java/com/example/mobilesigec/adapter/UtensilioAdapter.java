@@ -29,16 +29,28 @@ import java.util.List;
 
 public class UtensilioAdapter extends RecyclerView.Adapter<UtensilioAdapter.UtensilioViewHolder> {
 
-    private List<UtensilioModelo> listaUtensilios;
-    private OnItemCheckListener listener;
+    private final List<UtensilioModelo> listaUtensilios;
+    private final OnItemCheckListener listener;
+    private final OnItemBloqueadoClickListener bloqueadoListener;
 
     public interface OnItemCheckListener {
         void onItemCheckChanged();
     }
 
+    public interface OnItemBloqueadoClickListener {
+        void onItemBloqueadoClick(UtensilioModelo utensilio);
+    }
+
     public UtensilioAdapter(List<UtensilioModelo> listaUtensilios, OnItemCheckListener listener) {
+        this(listaUtensilios, listener, null);
+    }
+
+    public UtensilioAdapter(List<UtensilioModelo> listaUtensilios,
+                            OnItemCheckListener listener,
+                            OnItemBloqueadoClickListener bloqueadoListener) {
         this.listaUtensilios = listaUtensilios;
         this.listener = listener;
+        this.bloqueadoListener = bloqueadoListener;
     }
 
     @NonNull
@@ -55,7 +67,6 @@ public class UtensilioAdapter extends RecyclerView.Adapter<UtensilioAdapter.Uten
         holder.tvItemNome.setText(utensilio.getNomeUtensilio());
         holder.tvItemQuantidade.setText(utensilio.getQuantidade() + " un");
 
-        // Bloqueia foco e ícone nativo do MaterialCheckBox para evitar qualquer traço azul
         holder.cbItem.setClickable(false);
         holder.cbItem.setFocusable(false);
         holder.cbItem.setFocusableInTouchMode(false);
@@ -63,50 +74,102 @@ public class UtensilioAdapter extends RecyclerView.Adapter<UtensilioAdapter.Uten
         if (holder.cbItem instanceof MaterialCheckBox) {
             ((MaterialCheckBox) holder.cbItem).setButtonIconDrawable(null);
         }
-
         holder.cbItem.setOnCheckedChangeListener(null);
+
+        boolean bloqueado = utensilio.isAvariadoOuManutencao();
+        if (bloqueado) {
+            utensilio.setMarcado(false);
+        }
+
+        holder.cbItem.setEnabled(!bloqueado);
         holder.cbItem.setChecked(utensilio.isMarcado());
 
-        aplicarEstiloMarcado(holder, utensilio.isMarcado());
+        aplicarEstiloStatusESelecao(holder, utensilio);
 
         holder.itemView.setOnClickListener(v -> {
+            if (bloqueado) {
+                if (bloqueadoListener != null) {
+                    bloqueadoListener.onItemBloqueadoClick(utensilio);
+                }
+                return;
+            }
+
             boolean novoEstado = !utensilio.isMarcado();
             utensilio.setMarcado(novoEstado);
             holder.cbItem.setChecked(novoEstado);
-            aplicarEstiloMarcado(holder, novoEstado);
+            aplicarEstiloStatusESelecao(holder, utensilio);
             if (listener != null) {
                 listener.onItemCheckChanged();
             }
         });
     }
 
-    private void aplicarEstiloMarcado(UtensilioViewHolder holder, boolean isMarcado) {
+    private void aplicarEstiloStatusESelecao(UtensilioViewHolder holder, UtensilioModelo utensilio) {
         Context context = holder.itemView.getContext();
-
         CompoundButtonCompat.setButtonTintList(holder.cbItem, null);
         CompoundButtonCompat.setButtonTintMode(holder.cbItem, PorterDuff.Mode.DST);
 
+        String estado = utensilio.getEstadoAtual() != null ? utensilio.getEstadoAtual().toUpperCase() : "PRONTO";
+        boolean isMarcado = utensilio.isMarcado() && !utensilio.isAvariadoOuManutencao();
+
+        holder.tvItemNome.setPaintFlags(holder.tvItemNome.getPaintFlags() & (~Paint.STRIKE_THRU_TEXT_FLAG));
+        holder.tvItemNome.setTextColor(Color.parseColor("#002747"));
+        holder.tvItemQuantidade.setTextColor(Color.parseColor("#4B5563"));
+
+        if (holder.tvStatusTag != null) {
+            holder.tvStatusTag.setVisibility(View.VISIBLE);
+            if ("DANIFICADO".equals(estado)) {
+                configurarTag(context, holder.tvStatusTag, "DANIFICADO", "#DC2626", "#FEF2F2", "#FCA5A5");
+                aplicarCardEstado(context, holder.itemView, "#FEF2F2", "#FCA5A5", 1.5f);
+                holder.cbItem.setButtonDrawable(criarCheckboxDesmarcado(context));
+                return;
+            }
+            if ("EM_MANUTENCAO".equals(estado) || "MANUTENCAO".equals(estado)) {
+                configurarTag(context, holder.tvStatusTag, "MANUTENÇÃO", "#EA580C", "#FFF7ED", "#FDBA74");
+                aplicarCardEstado(context, holder.itemView, "#FFF7ED", "#FDBA74", 1.5f);
+                holder.cbItem.setButtonDrawable(criarCheckboxDesmarcado(context));
+                return;
+            }
+            if (utensilio.isEmUso()) {
+                configurarTag(context, holder.tvStatusTag, "EM USO", "#0284C7", "#F0F9FF", "#BAE6FD");
+            } else {
+                configurarTag(context, holder.tvStatusTag, "PRONTO", "#15803D", "#F0FDF4", "#BBF7D0");
+            }
+        }
+
         if (isMarcado) {
-            // Card branco com borda laranja (#F7941D) igual ao Web
-            GradientDrawable fundoBrancoBordaLaranja = new GradientDrawable();
-            fundoBrancoBordaLaranja.setShape(GradientDrawable.RECTANGLE);
-            fundoBrancoBordaLaranja.setColor(Color.WHITE);
-            fundoBrancoBordaLaranja.setCornerRadius(dpToPx(context, 10));
-            fundoBrancoBordaLaranja.setStroke(dpToPx(context, 1.5f), Color.parseColor("#F7941D"));
-            holder.itemView.setBackground(fundoBrancoBordaLaranja);
-            holder.itemView.setBackgroundTintList(null);
-
+            aplicarCardEstado(context, holder.itemView, "#FFFFFF", "#F7941D", 1.5f);
             holder.cbItem.setButtonDrawable(criarCheckboxLaranjaComCheckBranco(context));
-
             holder.tvItemNome.setPaintFlags(holder.tvItemNome.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
             holder.tvItemNome.setTextColor(Color.parseColor("#9CA3AF"));
         } else {
-            holder.itemView.setBackgroundResource(R.drawable.edit_text_bg);
+            aplicarCardEstado(context, holder.itemView, "#FFFFFF", "#E5E7EB", 1.0f);
             holder.cbItem.setButtonDrawable(criarCheckboxDesmarcado(context));
-
-            holder.tvItemNome.setPaintFlags(holder.tvItemNome.getPaintFlags() & (~Paint.STRIKE_THRU_TEXT_FLAG));
-            holder.tvItemNome.setTextColor(Color.parseColor("#002747"));
         }
+    }
+
+    private void configurarTag(Context context, TextView tag, String texto,
+                               String corTextoHex, String corFundoHex, String corBordaHex) {
+        tag.setText(texto);
+        tag.setTextColor(Color.parseColor(corTextoHex));
+
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.RECTANGLE);
+        badgeBg.setColor(Color.parseColor(corFundoHex));
+        badgeBg.setCornerRadius(dpToPx(context, 50));
+        badgeBg.setStroke(dpToPx(context, 1f), Color.parseColor(corBordaHex));
+        tag.setBackground(badgeBg);
+    }
+
+    private void aplicarCardEstado(Context context, View itemView,
+                                   String corFundoHex, String corBordaHex, float espessuraDp) {
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setShape(GradientDrawable.RECTANGLE);
+        cardBg.setColor(Color.parseColor(corFundoHex));
+        cardBg.setCornerRadius(dpToPx(context, 10));
+        cardBg.setStroke(dpToPx(context, espessuraDp), Color.parseColor(corBordaHex));
+        itemView.setBackground(cardBg);
+        itemView.setBackgroundTintList(null);
     }
 
     private Drawable criarCheckboxLaranjaComCheckBranco(Context context) {
@@ -163,12 +226,14 @@ public class UtensilioAdapter extends RecyclerView.Adapter<UtensilioAdapter.Uten
     static class UtensilioViewHolder extends RecyclerView.ViewHolder {
         CheckBox cbItem;
         TextView tvItemNome;
+        TextView tvStatusTag;
         TextView tvItemQuantidade;
 
         public UtensilioViewHolder(@NonNull View itemView) {
             super(itemView);
             cbItem = itemView.findViewById(R.id.cb_item);
             tvItemNome = itemView.findViewById(R.id.tv_item_nome);
+            tvStatusTag = itemView.findViewById(R.id.tv_status_tag);
             tvItemQuantidade = itemView.findViewById(R.id.tv_item_quantidade);
         }
     }

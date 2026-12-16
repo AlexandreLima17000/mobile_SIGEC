@@ -1,5 +1,6 @@
 package com.example.mobilesigec.ui.checkout;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -9,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -68,7 +70,6 @@ public class ChecklistUtensiliosFragment extends Fragment {
     private MaterialButton btnConfirmarUtensilios;
 
     private int idFichaAtual = -1;
-    private int idCursoFichaAtual = -1;
     private boolean carregandoDados = false;
 
     public ChecklistUtensiliosFragment() {}
@@ -105,8 +106,12 @@ public class ChecklistUtensiliosFragment extends Fragment {
         btnLimparUtensilios = view.findViewById(R.id.btn_limpar_utensilios);
         btnConfirmarUtensilios = view.findViewById(R.id.btn_confirmar_utensilios);
 
-        btnLimparUtensilios.setOnClickListener(v -> limparChecklist());
-        btnConfirmarUtensilios.setOnClickListener(v -> confirmarUtensilios());
+        if (btnLimparUtensilios != null) {
+            btnLimparUtensilios.setOnClickListener(v -> limparChecklist());
+        }
+        if (btnConfirmarUtensilios != null) {
+            btnConfirmarUtensilios.setOnClickListener(v -> confirmarUtensilios());
+        }
 
         if (swipeRefreshUtensilios != null) {
             swipeRefreshUtensilios.setColorSchemeColors(
@@ -117,6 +122,114 @@ public class ChecklistUtensiliosFragment extends Fragment {
         }
 
         carregarReceitasNoSpinner(false);
+    }
+
+    private void abrirDialogoAvisoAvaria(UtensilioModelo utensilio) {
+        if (getContext() == null || utensilio == null) return;
+
+        String estado = utensilio.getEstadoAtual();
+        String rotulo = "DANIFICADO".equals(estado) ? "Danificado" : "Em Manutenção";
+        String mensagem = "O utensílio \"" + utensilio.getNomeUtensilio() + "\" está " + rotulo
+                + " e não pode ser selecionado para retirada.";
+        if (utensilio.getObservacao() != null && !utensilio.getObservacao().trim().isEmpty()) {
+            mensagem += "\n\nObservação: " + utensilio.getObservacao().trim();
+        }
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Utensílio " + rotulo)
+                .setMessage(mensagem)
+                .setPositiveButton("Solicitar Utensílio Extra", (dialog, which) -> abrirDialogoSolicitarExtra(utensilio))
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void abrirDialogoSolicitarExtra(@Nullable UtensilioModelo itemAvariado) {
+        if (getContext() == null) return;
+
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(requireContext());
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad, pad, 0);
+
+        final EditText etNome = new EditText(requireContext());
+        etNome.setHint("Nome do utensílio");
+        etNome.setText(itemAvariado != null ? itemAvariado.getNomeUtensilio() : "");
+        layout.addView(etNome);
+
+        final EditText etQtd = new EditText(requireContext());
+        etQtd.setHint("Quantidade");
+        etQtd.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        etQtd.setText(itemAvariado != null ? "1" : "");
+        layout.addView(etQtd);
+
+        final EditText etObs = new EditText(requireContext());
+        etObs.setHint("Observação / Justificativa");
+        if (itemAvariado != null) {
+            String obsItem = itemAvariado.getObservacao() != null && !itemAvariado.getObservacao().isEmpty()
+                    ? " — " + itemAvariado.getObservacao()
+                    : "";
+            etObs.setText("Solicitação extra: " + itemAvariado.getNomeUtensilio() + " (" + itemAvariado.getEstadoAtual() + obsItem + ")");
+        }
+        layout.addView(etObs);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Solicitar Utensílio Extra")
+                .setView(layout)
+                .setPositiveButton("Solicitar", (dialog, which) -> {
+                    String nome = etNome.getText().toString().trim();
+                    String qtdStr = etQtd.getText().toString().trim();
+                    String obs = etObs.getText().toString().trim();
+
+                    if (nome.isEmpty() || qtdStr.isEmpty()) {
+                        Toast.makeText(getContext(), "Informe o nome e a quantidade.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    int qtd = Integer.parseInt(qtdStr);
+                    if (qtd <= 0) {
+                        Toast.makeText(getContext(), "Quantidade deve ser maior que zero.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    registrarSolicitacaoExtraNoBanco(nome, qtd, obs);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void registrarSolicitacaoExtraNoBanco(String nomeUtensilio, int quantidade, String observacao) {
+        SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
+        final int idUsuario = prefs.getInt("id_usuario", prefs.getInt("ID_USUARIO", 1));
+        final int idTurma = prefs.getInt("id_turma_selecionada", -1);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        executor.execute(() -> {
+            boolean ok = false;
+            try (Connection con = ConexaoMySQL.conectar()) {
+                if (con != null) {
+                    String sql = "INSERT INTO solicitacao_extra (tipo_item, nome_item, quantidade, justificativa, id_turma, id_usuario, situacao) " +
+                            "VALUES ('UTENSILIO', ?, ?, ?, ?, ?, 'P')";
+                    try (PreparedStatement stmt = con.prepareStatement(sql)) {
+                        stmt.setString(1, nomeUtensilio);
+                        stmt.setInt(2, quantidade);
+                        stmt.setString(3, observacao);
+                        if (idTurma > 0) stmt.setInt(4, idTurma);
+                        else stmt.setNull(4, java.sql.Types.INTEGER);
+                        stmt.setInt(5, idUsuario);
+                        ok = stmt.executeUpdate() > 0;
+                    }
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+
+            final boolean finalOk = ok;
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> Toast.makeText(
+                        getContext(),
+                        finalOk ? "Solicitação de utensílio extra registrada!" : "Não foi possível registrar a solicitação extra.",
+                        Toast.LENGTH_LONG
+                ).show());
+            }
+        });
     }
 
     private void encerrarAnimacaoRefresh() {
@@ -143,7 +256,6 @@ public class ChecklistUtensiliosFragment extends Fragment {
         rvUtensilios.setAdapter(null);
 
         idFichaAtual = -1;
-        idCursoFichaAtual = -1;
         listaUtensiliosAtual.clear();
         atualizarProgresso();
     }
@@ -365,24 +477,6 @@ public class ChecklistUtensiliosFragment extends Fragment {
         return false;
     }
 
-    private int buscarIdCursoFicha(Connection con, int idFicha, int idTurma) {
-        if (idTurma <= 0) return -1;
-        String sql = "SELECT cf.id_curso_ficha " +
-                "FROM curso_ficha cf " +
-                "INNER JOIN turma t ON t.id_curso = cf.id_curso " +
-                "WHERE t.id_turma = ? AND cf.id_ficha = ? LIMIT 1";
-        try (PreparedStatement stmt = con.prepareStatement(sql)) {
-            stmt.setInt(1, idTurma);
-            stmt.setInt(2, idFicha);
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt("id_curso_ficha");
-                }
-            }
-        } catch (Exception ignored) {}
-        return -1;
-    }
-
     private void carregarUtensiliosDaReceita(int idFicha, boolean forcarAtualizacao) {
         if (getContext() == null) {
             encerrarAnimacaoRefresh();
@@ -417,20 +511,14 @@ public class ChecklistUtensiliosFragment extends Fragment {
             progressLoading.setVisibility(View.VISIBLE);
         }
 
-        SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
-        final int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
-
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
             List<UtensilioModelo> carregados = new ArrayList<>();
             boolean conexaoOk = false;
-            int cursoFichaResolvido = -1;
 
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    cursoFichaResolvido = buscarIdCursoFicha(con, idFicha, idTurmaSelecionada);
-
                     boolean temUtensilioFicha = tabelaExiste(con, "utensilio_ficha");
                     String sql;
 
@@ -468,16 +556,18 @@ public class ChecklistUtensiliosFragment extends Fragment {
                                 String nome = rs.getString("nome_utensilio");
                                 String qtd = String.valueOf(rs.getInt("quantidade"));
                                 String estadoAtual = rs.getString("estado_atual");
+                                String observacao = rs.getString("observacao");
                                 boolean emUso = rs.getInt("em_uso") > 0;
 
-                                UtensilioModelo modelo = new UtensilioModelo(
+                                carregados.add(new UtensilioModelo(
                                         idUtensilio,
                                         nome,
                                         qtd,
                                         estadoAtual,
+                                        observacao,
+                                        emUso,
                                         emUso
-                                );
-                                carregados.add(modelo);
+                                ));
                             }
                         }
                     }
@@ -493,14 +583,11 @@ public class ChecklistUtensiliosFragment extends Fragment {
             }
 
             final boolean finalConexaoOk = conexaoOk;
-            final int finalCursoFicha = cursoFichaResolvido;
-
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
                     if (progressLoading != null) {
                         progressLoading.setVisibility(View.GONE);
                     }
-                    idCursoFichaAtual = finalCursoFicha;
                     listaUtensiliosAtual.clear();
                     listaUtensiliosAtual.addAll(carregados);
                     this.carregandoDados = false;
@@ -518,7 +605,11 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
     private void exibirListaUtensilios() {
         if (!isAdded()) return;
-        adapter = new UtensilioAdapter(listaUtensiliosAtual, this::atualizarProgresso);
+        adapter = new UtensilioAdapter(
+                listaUtensiliosAtual,
+                this::atualizarProgresso,
+                this::abrirDialogoAvisoAvaria
+        );
         rvUtensilios.setAdapter(adapter);
         atualizarProgresso();
     }
@@ -536,22 +627,25 @@ public class ChecklistUtensiliosFragment extends Fragment {
             return;
         }
 
-        int totalItens = listaUtensiliosAtual.size();
+        int totalItens = 0;
         int itensMarcados = 0;
 
         for (UtensilioModelo utensilio : listaUtensiliosAtual) {
-            if (utensilio.isMarcado()) itensMarcados++;
+            if (!utensilio.isAvariadoOuManutencao()) {
+                totalItens++;
+                if (utensilio.isMarcado()) itensMarcados++;
+            }
         }
 
-        int porcentagem = (int) (((float) itensMarcados / totalItens) * 100);
+        int porcentagem = totalItens > 0 ? (int) (((float) itensMarcados / totalItens) * 100) : 0;
 
         progressBarUtensilios.setProgress(porcentagem);
         tvProgressoTexto.setText(itensMarcados + " de " + totalItens + " itens marcados");
         tvProgressoPorcentagem.setText("(" + porcentagem + "%)");
 
-        todosMarcados = (itensMarcados == totalItens);
+        todosMarcados = (totalItens > 0 && itensMarcados == totalItens);
         if (btnMarcarTudoUtensilios != null) {
-            btnMarcarTudoUtensilios.setEnabled(true);
+            btnMarcarTudoUtensilios.setEnabled(totalItens > 0);
             btnMarcarTudoUtensilios.setText(todosMarcados ? "Desmarcar tudo" : "Marcar tudo");
         }
 
@@ -569,7 +663,9 @@ public class ChecklistUtensiliosFragment extends Fragment {
             return;
         }
         for (UtensilioModelo utensilio : listaUtensiliosAtual) {
-            utensilio.setMarcado(marcar);
+            if (!utensilio.isAvariadoOuManutencao()) {
+                utensilio.setMarcado(marcar);
+            }
         }
         adapter.notifyDataSetChanged();
         atualizarProgresso();
@@ -602,15 +698,13 @@ public class ChecklistUtensiliosFragment extends Fragment {
         List<UtensilioModelo> utensiliosUtilizados = new ArrayList<>();
         for (UtensilioModelo utensilio : listaUtensiliosAtual) {
             if (utensilio.isMarcado()) {
-                if (!"PRONTO".equalsIgnoreCase(utensilio.getEstadoAtual())) {
-                    Toast.makeText(getContext(),
-                            "O utensílio '" + utensilio.getNomeUtensilio() + "' está " + utensilio.getEstadoAtual() + " e não pode ser retirado.",
-                            Toast.LENGTH_LONG).show();
+                if (utensilio.isAvariadoOuManutencao()) {
+                    abrirDialogoAvisoAvaria(utensilio);
                     return;
                 }
-                if (utensilio.isJaRetirado()) {
+                if (utensilio.isEmUso()) {
                     Toast.makeText(getContext(),
-                            "O utensílio '" + utensilio.getNomeUtensilio() + "' já está em uso.",
+                            "O utensílio '" + utensilio.getNomeUtensilio() + "' já está EM USO.",
                             Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -739,6 +833,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
                 obj.put("nome_utensilio", item.getNomeUtensilio() != null ? item.getNomeUtensilio() : "");
                 obj.put("quantidade", item.getQuantidade() != null ? item.getQuantidade() : "1");
                 obj.put("estado_atual", item.getEstadoAtual() != null ? item.getEstadoAtual() : "PRONTO");
+                obj.put("observacao", item.getObservacao() != null ? item.getObservacao() : "");
+                obj.put("em_uso", item.isEmUso());
                 obj.put("ja_retirado", item.isJaRetirado());
                 obj.put("marcado", item.isMarcado());
                 array.put(obj);
@@ -758,6 +854,8 @@ public class ChecklistUtensiliosFragment extends Fragment {
                         obj.getString("nome_utensilio"),
                         obj.getString("quantidade"),
                         obj.optString("estado_atual", "PRONTO"),
+                        obj.optString("observacao", ""),
+                        obj.optBoolean("em_uso", false),
                         obj.optBoolean("ja_retirado", false)
                 );
                 utensilio.setMarcado(obj.optBoolean("marcado", false));
