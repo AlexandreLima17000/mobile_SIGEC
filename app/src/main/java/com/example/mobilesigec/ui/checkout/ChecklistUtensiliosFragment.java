@@ -164,7 +164,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
         if (forcarAtualizacao) {
             CacheManager.invalidarChave(requireContext(), chaveCacheReceitasSemana);
             if (idFichaAtual != -1) {
-                CacheManager.invalidarChave(requireContext(), CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual);
+                CacheManager.invalidarChave(requireContext(), CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual + "_" + idTurmaSelecionada);
             }
         } else {
             String jsonReceitasCache = CacheManager.obterJson(requireContext(), chaveCacheReceitasSemana, CacheManager.TEMPO_EXPIRACAO_PADRAO);
@@ -357,12 +357,15 @@ public class ChecklistUtensiliosFragment extends Fragment {
         this.idFichaAtual = idFicha;
         this.carregandoDados = true;
 
+        SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
+        final int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
+
         listaUtensiliosAtual.clear();
         if (adapter != null) {
             adapter.notifyDataSetChanged();
         }
 
-        final String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFicha;
+        final String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFicha + "_" + idTurmaSelecionada;
 
         if (!forcarAtualizacao) {
             String jsonItensCache = CacheManager.obterJson(requireContext(), chaveCacheItens, CacheManager.TEMPO_EXPIRACAO_PADRAO);
@@ -390,12 +393,11 @@ public class ChecklistUtensiliosFragment extends Fragment {
             try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     conexaoOk = true;
-                    String sql = "SELECT u.id_utensilio, u.nome_utensilio, COALESCE(u.quantidade, 1) AS quantidade, " +
-                            "(cu.data_hora_saida IS NOT NULL AND cu.data_hora_entrada IS NULL) AS em_uso " +
-                            "FROM checklist_utensilio cu " +
-                            "INNER JOIN utensilio u ON cu.id_utensilio = u.id_utensilio " +
-                            "WHERE cu.id_ficha = ? AND (cu.situacao = 'A' OR cu.situacao IS NULL OR cu.situacao = '') " +
-                            "ORDER BY cu.id_checklist_utensilio ASC";
+                    String sql = "SELECT DISTINCT u.id_utensilio, u.nome_utensilio, COALESCE(u.quantidade, 1) AS quantidade " +
+                            "FROM utensilio_ficha uf " +
+                            "INNER JOIN utensilio u ON uf.id_utensilio = u.id_utensilio " +
+                            "WHERE uf.id_ficha = ? " +
+                            "ORDER BY u.nome_utensilio ASC";
 
                     try (PreparedStatement stmt = con.prepareStatement(sql)) {
                         stmt.setInt(1, idFicha);
@@ -486,7 +488,9 @@ public class ChecklistUtensiliosFragment extends Fragment {
 
     private void salvarEstadoChecklistNoCache() {
         if (carregandoDados || idFichaAtual == -1 || listaUtensiliosAtual.isEmpty() || getContext() == null) return;
-        String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual;
+        SharedPreferences prefs = getContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
+        int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
+        String chaveCacheItens = CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + idFichaAtual + "_" + idTurmaSelecionada;
         CacheManager.salvarJson(getContext(), chaveCacheItens, serializarUtensilios(listaUtensiliosAtual));
     }
 
@@ -512,6 +516,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
     }
 
     private void confirmarUtensilios() {
+        if (getContext() == null) return;
         Object itemSelecionado = spinnerReceitas.getSelectedItem();
 
         if (!(itemSelecionado instanceof ReceitaModelo)) {
@@ -537,32 +542,75 @@ public class ChecklistUtensiliosFragment extends Fragment {
             return;
         }
 
+        SharedPreferences prefs = requireContext().getSharedPreferences("SessaoApp", Context.MODE_PRIVATE);
+        final int idTurmaSelecionada = prefs.getInt("id_turma_selecionada", -1);
+
         if (progressLoading != null) {
             progressLoading.setVisibility(View.VISIBLE);
         }
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
             boolean sucesso = false;
-            try {
-                Connection con = ConexaoMySQL.conectar();
+            try (Connection con = ConexaoMySQL.conectar()) {
                 if (con != null) {
                     con.setAutoCommit(false);
 
-                    String sqlUtensilio = "UPDATE checklist_utensilio SET data_hora_saida = NOW(), observacao = 'Retirado para aula' " +
-                            "WHERE id_ficha = ? AND id_utensilio = ?";
+                    // 1. Localiza o id_curso_ficha correspondente à ficha (e ao curso da turma, se selecionada)
+                    int idCursoFicha = -1;
+                    StringBuilder sqlCursoFicha = new StringBuilder();
+                    sqlCursoFicha.append("SELECT cf.id_curso_ficha ")
+                            .append("FROM curso_ficha cf ");
 
-                    PreparedStatement stmtUtensilio = con.prepareStatement(sqlUtensilio);
-
-                    for (UtensilioModelo utensilio : utensiliosUtilizados) {
-                        stmtUtensilio.setInt(1, receitaSelecionada.getIdReceita());
-                        stmtUtensilio.setInt(2, utensilio.getIdUtensilio());
-                        stmtUtensilio.executeUpdate();
+                    if (idTurmaSelecionada != -1) {
+                        sqlCursoFicha.append("INNER JOIN turma t ON t.id_curso = cf.id_curso ")
+                                .append("WHERE cf.id_ficha = ? AND t.id_turma = ? LIMIT 1");
+                    } else {
+                        sqlCursoFicha.append("WHERE cf.id_ficha = ? LIMIT 1");
                     }
-                    stmtUtensilio.close();
+
+                    try (PreparedStatement stmtCf = con.prepareStatement(sqlCursoFicha.toString())) {
+                        stmtCf.setInt(1, receitaSelecionada.getIdReceita());
+                        if (idTurmaSelecionada != -1) {
+                            stmtCf.setInt(2, idTurmaSelecionada);
+                        }
+                        try (ResultSet rsCf = stmtCf.executeQuery()) {
+                            if (rsCf.next()) {
+                                idCursoFicha = rsCf.getInt("id_curso_ficha");
+                            }
+                        }
+                    }
+
+                    if (idCursoFicha == -1) {
+                        throw new Exception("Vínculo curso_ficha não encontrado para esta receita.");
+                    }
+
+                    // 2. Atualiza registro ativo existente ou insere uma nova retirada em checklist_utensilio
+                    String sqlUpdate = "UPDATE checklist_utensilio " +
+                            "SET data_hora_saida = NOW(), observacao = 'Retirado para aula' " +
+                            "WHERE id_curso_ficha = ? AND id_utensilio = ? AND situacao = 'A'";
+
+                    String sqlInsert = "INSERT INTO checklist_utensilio " +
+                            "(id_utensilio, id_curso_ficha, data_hora_saida, estado_anterior, estado_atual, observacao, situacao) " +
+                            "VALUES (?, ?, NOW(), 'PRONTO', 'PRONTO', 'Retirado para aula', 'A')";
+
+                    try (PreparedStatement stmtUpdate = con.prepareStatement(sqlUpdate);
+                         PreparedStatement stmtInsert = con.prepareStatement(sqlInsert)) {
+
+                        for (UtensilioModelo utensilio : utensiliosUtilizados) {
+                            stmtUpdate.setInt(1, idCursoFicha);
+                            stmtUpdate.setInt(2, utensilio.getIdUtensilio());
+                            int linhasAfetadas = stmtUpdate.executeUpdate();
+
+                            if (linhasAfetadas == 0) {
+                                stmtInsert.setInt(1, utensilio.getIdUtensilio());
+                                stmtInsert.setInt(2, idCursoFicha);
+                                stmtInsert.executeUpdate();
+                            }
+                        }
+                    }
 
                     con.commit();
                     sucesso = true;
-                    con.close();
                 }
             } catch (Exception e) {
                 e.printStackTrace();
@@ -584,7 +632,7 @@ public class ChecklistUtensiliosFragment extends Fragment {
                         if (getContext() != null) {
                             CacheManager.invalidarChave(
                                     getContext(),
-                                    CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + receitaSelecionada.getIdReceita()
+                                    CacheManager.CHAVE_CHECKLIST_UTENSILIOS + "_itens_" + receitaSelecionada.getIdReceita() + "_" + idTurmaSelecionada
                             );
                         }
                         Toast.makeText(getContext(), "Retirada de utensílios registrada com sucesso!", Toast.LENGTH_LONG).show();
