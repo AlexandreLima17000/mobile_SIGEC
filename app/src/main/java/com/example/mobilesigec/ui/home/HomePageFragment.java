@@ -292,20 +292,23 @@ public class HomePageFragment extends Fragment {
             }
         };
 
-        adapter.setDropDownViewResource(R.layout.spinner_dropdown_preto);
         spinnerTurmasHome.setAdapter(adapter);
+        spinnerTurmasHome.post(() -> {
+            if (!isAdded() || spinnerTurmasHome == null) return;
+            int larguraSpinner = spinnerTurmasHome.getWidth();
+            if (larguraSpinner > 0) {
+                spinnerTurmasHome.setDropDownWidth(larguraSpinner);
+            }
+            spinnerTurmasHome.setDropDownVerticalOffset(spinnerTurmasHome.getHeight());
+        });
 
-                if (listaTurmas.isEmpty()){
-                    prefs.edit().remove("id_turma_selecionada").apply();
-                    if (textNenhumaTurma!=null){
-                        textNenhumaTurma.setText("Nenhuma turma selecionada para hoje.");
-                        textNenhumaTurma.setVisibility(View.VISIBLE);
-                    }
-                    spinnerTurmasHome.setEnabled(false);
-                    return;
-                }
         if (listaTurmas.isEmpty()) {
             prefs.edit().remove("id_turma_selecionada").apply();
+            if (textNenhumaTurma != null) {
+                textNenhumaTurma.setText("Nenhuma turma selecionada para hoje.");
+                textNenhumaTurma.setVisibility(View.VISIBLE);
+            }
+            spinnerTurmasHome.setEnabled(false);
             View v = getView();
             if (v != null) {
                 LinearLayout containerReceitas = v.findViewById(R.id.container_receitas);
