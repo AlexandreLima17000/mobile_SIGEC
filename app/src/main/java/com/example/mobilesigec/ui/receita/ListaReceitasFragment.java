@@ -426,7 +426,7 @@ public class ListaReceitasFragment extends Fragment {
         if (busca.isEmpty()) return true;
         if (alvo.contains(busca)) return true;
 
-        int limiteErros = (busca.length() <= 2) ? 1 : (busca.length() <= 5 ? 2 : 3);
+        int limiteErros = (busca.length() <= 3) ? 0 : (busca.length() <= 5 ? 1 : 2);
 
         String[] palavrasAlvo = alvo.split("\\s+");
         for (String palavra : palavrasAlvo) {

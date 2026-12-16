@@ -64,6 +64,9 @@ public class ChecklistInsumosFragment extends Fragment {
     private TextView tvProgressoPorcentagem;
     private ProgressBar progressLoading;
 
+    private MaterialButton btnMarcarTudoInsumos;
+    private boolean todosMarcados = false;
+
     private MaterialButton btnLimparInsumos;
     private MaterialButton btnConfirmarInsumos;
 
@@ -95,6 +98,11 @@ public class ChecklistInsumosFragment extends Fragment {
         tvProgressoTexto = view.findViewById(R.id.tv_progresso_texto_insumos);
         tvProgressoPorcentagem = view.findViewById(R.id.tv_progresso_porcentagem_insumos);
         progressLoading = view.findViewById(R.id.progress_loading);
+
+        btnMarcarTudoInsumos = view.findViewById(R.id.btn_marcar_tudo_insumos);
+        if (btnMarcarTudoInsumos != null) {
+            btnMarcarTudoInsumos.setOnClickListener(v -> marcarOuDesmarcarTodos(!todosMarcados));
+        }
 
         btnLimparInsumos = view.findViewById(R.id.btn_limpar_insumos);
         btnConfirmarInsumos = view.findViewById(R.id.btn_confirmar_insumos);
@@ -542,7 +550,12 @@ public class ChecklistInsumosFragment extends Fragment {
         if (listaInsumosAtual == null || listaInsumosAtual.isEmpty()) {
             progressBarInsumos.setProgress(0);
             tvProgressoTexto.setText("0 de 0 itens marcados");
-            tvProgressoPorcentagem.setText("0%");
+            tvProgressoPorcentagem.setText("(0%)");
+            todosMarcados = false;
+            if (btnMarcarTudoInsumos != null) {
+                btnMarcarTudoInsumos.setEnabled(false);
+                btnMarcarTudoInsumos.setText("Marcar tudo");
+            }
             return;
         }
 
@@ -555,7 +568,13 @@ public class ChecklistInsumosFragment extends Fragment {
 
         progressBarInsumos.setProgress(porcentagem);
         tvProgressoTexto.setText(itensMarcados + " de " + totalItens + " itens marcados");
-        tvProgressoPorcentagem.setText(porcentagem + "%");
+        tvProgressoPorcentagem.setText("(" + porcentagem + "%)");
+
+        todosMarcados = (itensMarcados == totalItens);
+        if (btnMarcarTudoInsumos != null) {
+            btnMarcarTudoInsumos.setEnabled(true);
+            btnMarcarTudoInsumos.setText(todosMarcados ? "Desmarcar tudo" : "Marcar tudo");
+        }
 
         salvarEstadoChecklistNoCache();
     }
@@ -563,6 +582,17 @@ public class ChecklistInsumosFragment extends Fragment {
     private void salvarEstadoChecklistNoCache() {
         if (carregandoDados || receitaAtualSelecionada == null || listaInsumosAtual.isEmpty() || getContext() == null) return;
         CacheManager.salvarJson(getContext(), gerarChaveCacheItens(receitaAtualSelecionada), serializarInsumos(listaInsumosAtual));
+    }
+
+    private void marcarOuDesmarcarTodos(boolean marcar) {
+        if (listaInsumosAtual == null || listaInsumosAtual.isEmpty() || adapter == null) {
+            return;
+        }
+        for (InsumoModelo insumo : listaInsumosAtual) {
+            insumo.setMarcado(marcar);
+        }
+        adapter.notifyDataSetChanged();
+        atualizarProgresso();
     }
 
     private void limparChecklist() {

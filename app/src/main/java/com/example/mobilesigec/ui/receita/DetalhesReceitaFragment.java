@@ -148,9 +148,9 @@ public class DetalhesReceitaFragment extends Fragment {
                 stmtIngr.close();
 
                 List<String> listaUtensilios = new ArrayList<>();
-                String sqlUtensilios = "SELECT u.nome_utensilio FROM checklist_utensilio c " +
-                        "JOIN utensilio u ON c.id_utensilio = u.id_utensilio " +
-                        "WHERE c.id_ficha = ? GROUP BY u.nome_utensilio";
+                String sqlUtensilios = "SELECT u.nome_utensilio FROM utensilio_ficha uf " +
+                        "JOIN utensilio u ON uf.id_utensilio = u.id_utensilio " +
+                        "WHERE uf.id_ficha = ? GROUP BY u.nome_utensilio";
                 PreparedStatement stmtUten = conexao.prepareStatement(sqlUtensilios);
                 stmtUten.setInt(1, idFicha);
                 ResultSet rsUten = stmtUten.executeQuery();
